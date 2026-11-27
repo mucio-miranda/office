@@ -18,7 +18,7 @@ type Kind = IndexedFile['kind'] | 'pasta';
 interface Entry { name: string; rel: string; dir: boolean; size: number; mtime: string; kind: Kind; items?: number }
 interface Listing { base: string; rel: string; crumbs: { name: string; rel: string }[]; exists: boolean; entries: Entry[]; shortcuts: { label: string; rel: string }[] }
 
-const THUMB = new RegExp(String.raw`\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|${RAW_EXT})$`, 'i');
+const THUMB = new RegExp(String.raw`\.(png|jpe?g|webp|gif|heic|heif|mp4|mov|m4v|webm|${RAW_EXT})$`, 'i');
 const mb = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const absOf = (base: string, rel: string) => `${base.replace(/[\\/]+$/, '')}\\${rel.replace(/\//g, '\\')}`;
 

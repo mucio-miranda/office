@@ -196,7 +196,7 @@ function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: MonthRow; m
   const outside = pieces.filter((p) => placed(p) && p.date!.slice(0, 7) !== mes && !p.posted);
 
   const Piece = ({ p, small }: { p: MonthPiece; small?: boolean }) => {
-    const img = p.files.find((f) => /\.(png|jpe?g|webp)$/i.test(f)) ?? p.files[0];
+    const img = p.files.find((f) => /\.(png|jpe?g|webp|heic|heif)$/i.test(f)) ?? p.files[0];
     return (
       <div
         className={`piece ${small ? 'sm' : ''} ${p.posted ? 'posted' : ''} ${p.loose && !p.postId ? 'loose' : ''}`} draggable={can}

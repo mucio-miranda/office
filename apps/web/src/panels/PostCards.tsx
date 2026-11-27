@@ -14,7 +14,7 @@ import { MediaViewer } from '../lib/MediaViewer';
 const TRAIL = ['composicao', 'tunning', 'conferencia', 'aprovado', 'drive'] as const;
 const TRAIL_LABEL: Record<(typeof TRAIL)[number], string> = { composicao: 'composição', tunning: 'tunning', conferencia: 'conferência', aprovado: 'aprovada', drive: 'entregue' };
 const ORDER = ['planejado', 'referencia', ...TRAIL, 'programado', 'postado'];
-const IMG = /\.(png|jpe?g|webp)$/i;
+const IMG = /\.(png|jpe?g|webp|heic|heif)$/i;
 const base = (f: string) => f.split(/[\\/]/).pop() ?? f;
 
 const latest = (p: ContentPost) => {

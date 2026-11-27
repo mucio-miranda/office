@@ -23,7 +23,7 @@ import { safeName } from './deliver.ts';
 const uid = () => randomBytes(8).toString('hex');
 const MONTH = /^\d{4}-\d{2}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const MEDIA = /\.(png|jpe?g|webp|mp4|mov)$/i;
+const MEDIA = /\.(png|jpe?g|webp|heic|heif|mp4|mov)$/i;
 const IMAGE = /\.(png|jpe?g|webp|heic|arw|cr2|cr3|nef|dng)$/i;
 
 export const FORMAT_NAME: Record<PostFormat, string> = { estatico: 'Estático', carrossel: 'Carrossel', reels: 'Reels', 'capa-reels': 'Capa de reels', story: 'Story' };

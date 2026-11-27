@@ -56,7 +56,7 @@ export function nicheFont(niche: string, chosen?: { titulo?: string; texto?: str
 }
 const nicheLabel = (id: string) => NICHE_LABEL[id] ?? id.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
-const IMAGE = /\.(png|jpe?g|webp)$/i;
+const IMAGE = /\.(png|jpe?g|webp|heic|heif)$/i;
 const MIN_BYTES = 30 * 1024; // abaixo disso costuma ser ícone de página salva, não referência
 const MAX_ITEMS = 120;
 const COVERS = 6;

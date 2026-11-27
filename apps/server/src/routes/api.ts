@@ -41,6 +41,7 @@ import { clientDir, ensureStructure, folderName, indexClient, insideDir } from '
 import { applyRenames, assignPiece, autoOf, isMonth, monthOf, piecesOf, renamePlan, saveCheck, undoRenames } from '../clients/month.ts';
 import { thumbOf } from '../clients/thumb.ts';
 import { RAW, rawPreview } from '../clients/raw.ts';
+import { HEIC, heicJpeg } from '../clients/heic.ts';
 import { clientBase, deleteEntries, linkOf, listFolder, shortcuts } from '../clients/browse.ts';
 import { agendaOf, conferencePrompt, schedule, type ScheduleInput } from '../agents/agenda.ts';
 import { localPaths, saveAttachment } from '../agents/attachments.ts';
@@ -1247,8 +1248,8 @@ export async function api(app: FastifyInstance) {
       const w = Math.max(80, Math.min(640, Number((req.query as any).w) || 320));
       if (!inside((req.params as any).officeId, file) || !existsSync(file)) return reply.code(404).send({ error: 'Arquivo não encontrado' });
       // foto RAW da câmera: a miniatura sai da prévia JPEG que vem dentro dela
-      const src = RAW.test(file) ? await rawPreview(file) : file;
-      if (!src) return reply.code(415).send({ error: 'Este RAW não traz prévia para mostrar.' });
+      const src = RAW.test(file) ? await rawPreview(file) : HEIC.test(file) ? await heicJpeg(file) : file;
+      if (!src) return reply.code(415).send({ error: HEIC.test(file) ? 'Não consegui abrir esta foto HEIC.' : 'Este RAW não traz prévia para mostrar.' });
       const thumb = await thumbOf(src, w);
       if (!thumb) return sendMedia(req, reply, src);
       reply.header('Cache-Control', 'private, max-age=86400');
@@ -1501,6 +1502,12 @@ export async function api(app: FastifyInstance) {
       const dir = c && clientDir(office, c);
       const abs = dir && rel ? insideDir(dir, rel) : null;
       const types: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif' };
+      if (abs && HEIC.test(abs) && existsSync(abs)) {
+        const jpg = await heicJpeg(abs);
+        if (!jpg) return reply.code(415).send({ error: 'Não consegui abrir esta foto HEIC.' });
+        reply.header('Cache-Control', 'private, max-age=300');
+        return sendMedia(req, reply, jpg);
+      }
       const type = abs ? types[path.extname(abs).toLowerCase()] : undefined;
       if (!abs || !type || !existsSync(abs)) return reply.code(404).send({ error: 'Arquivo não encontrado' });
       const st = statSync(abs);
@@ -2254,6 +2261,12 @@ export async function api(app: FastifyInstance) {
         if (!prev) return reply.code(415).send({ error: 'Este RAW não traz prévia para mostrar.' });
         reply.header('Cache-Control', 'private, max-age=86400');
         return sendMedia(req, reply, prev);
+      }
+      if (HEIC.test(file)) {
+        const jpg = await heicJpeg(file);
+        if (!jpg) return reply.code(415).send({ error: 'Não consegui abrir esta foto HEIC.' });
+        reply.header('Cache-Control', 'private, max-age=86400');
+        return sendMedia(req, reply, jpg);
       }
       return sendMedia(req, reply, file);
     });
