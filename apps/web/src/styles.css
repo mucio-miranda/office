@@ -777,7 +777,7 @@ label.check input { width: auto; height: auto; }
 .conversa .composer { position: relative; padding: 8px 0 12px; }
 .conversa-actions { justify-content: flex-start; flex-wrap: wrap; }
 .conversa-pieces { display: flex; gap: 6px; padding: 6px; height: auto; justify-content: flex-start; overflow-x: auto; background: transparent; }
-.conversa-pieces img { height: 72px; width: auto; border-radius: 6px; flex: none; }
+.conversa-pieces img { height: 44px; width: auto; border-radius: 6px; flex: none; }
 .slash-menu { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; display: flex; flex-direction: column; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
 .slash-menu button { justify-content: flex-start; gap: 8px; border: 0; background: transparent; min-width: 0; }
 .slash-menu button:hover { background: var(--accent); }
@@ -1545,6 +1545,12 @@ body { cursor: var(--cur-arrow), default; }
   .conversa-split { flex-direction: column; }
   .session-col { width: auto; max-height: 30vh; }
 }
+/* conversa mais alta: faixa de peças fina, barra numa linha só e caixa de texto que cresce com o texto */
+.conversa .conversa-pieces { padding: 4px 12px; flex: none; }
+.conversa-bar > * { white-space: nowrap; }
+.conversa-bar .session-name { flex: 1 1 auto; overflow: hidden; }
+.conversa .composer textarea { min-height: 28px; resize: none; overflow-y: auto; }
+.conversa .composer { gap: 4px; }
 .mic-on { color: #fff; background: #d33b3b; border-color: #d33b3b; font-variant-numeric: tabular-nums; }
 
 /* ---------- Cérebro (notas do Obsidian dentro do Office) ---------- */

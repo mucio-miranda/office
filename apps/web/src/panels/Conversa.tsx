@@ -116,6 +116,8 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
   }, [view, viewed?.origin]); // eslint-disable-line react-hooks/exhaustive-deps
   const missing = mine.filter((j) => !messages[j.id]).map((j) => j.id).join(',');
   useEffect(() => { if (missing) missing.split(',').forEach((id) => loadMessages(id)); }, [missing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a caixa começa com uma linha e cresce com o texto (até 40% da altura), em vez de ocupar espaço fixo
+  useEffect(() => { const el = input.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, window.innerHeight * 0.4)}px`; }, [text]);
   useEffect(() => { api<{ name: string; description: string }[]>(`${base}/skills`).then(setSkills).catch(() => setSkills([])); }, [base]);
 
   const msgs = useMemo(() => mine.flatMap((j) => (messages[j.id] ?? []).map((m) => ({ ...m, agentId: j.agentId, workerId: j.workerId }))).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [mine, messages]);
@@ -309,7 +311,8 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
       )}
       {view ? null : guest ? <p className="muted small" style={{ margin: '8px 16px' }}>Você entrou como convidado: acompanha a conversa, mas quem pede trabalho é um membro do escritório.</p> : (
         <>
-          {!running && !text && (
+          {/* atalhos só na conversa vazia: depois eles roubavam duas linhas da conversa (o / mostra os comandos) */}
+          {!running && !text && msgs.length === 0 && (
             <div className="shortcuts" aria-label="Atalhos">
               <button type="button" className="chip" onClick={onInterview}>{c.briefing?.feitoEm ? 'Refazer briefing' : 'Fazer briefing'}</button>
               {SHORTCUTS.map((s) => <button key={s.label} type="button" className="chip" onClick={() => shortcut(s.text)}>{s.label}</button>)}
@@ -325,12 +328,13 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
                 ))}
               </div>
             )}
-            <textarea ref={input} rows={2} value={text} aria-label={`Mensagem para a conversa de ${c.name}`}
-              placeholder={running ? 'Pode mandar: as mensagens se juntam e entram quando ele terminar esta parte' : active ? 'Responda à decisão pedida…' : `O que fazer para ${c.name}?`}
+            <textarea ref={input} rows={1} value={text} title="Enter envia · Shift+Enter quebra a linha · / mostra os comandos · arraste ou cole arquivos" aria-label={`Mensagem para a conversa de ${c.name}`}
+              placeholder={running ? 'Pode mandar: as mensagens se juntam e entram quando ele terminar esta parte' : active ? 'Responda à decisão pedida…' : `O que fazer para ${c.name}? (/ mostra os comandos)`}
               onChange={(e) => setText(e.target.value)} onPaste={attach.onPaste}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
             <div className="row gap conversa-actions">
-              <span className="muted small">{attach.sending ? `Anexando ${attach.sending} arquivo${attach.sending > 1 ? 's' : ''}…` : newRequest ? 'Vai como pedido novo, em outro cartão' : running ? 'Enter envia: ele lê no próximo passo, sem parar o que está fazendo' : 'Enter envia · / mostra os comandos · arraste ou cole arquivos'}</span>
+              {/* a ajuda fixa saiu (quebrava em cinco linhas): fica no título da caixa; aqui só o que muda o envio */}
+              {(attach.sending || newRequest) && <span className="muted small truncate">{attach.sending ? `Anexando ${attach.sending} arquivo${attach.sending > 1 ? 's' : ''}…` : 'Vai como pedido novo, em outro cartão'}</span>}
               {session?.provider === 'codex' && <>
                 <input ref={filePicker} type="file" multiple hidden onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void attach.select(files); }} />
                 <button type="button" className="small" onClick={() => filePicker.current?.click()}>Importar arquivo local</button>
