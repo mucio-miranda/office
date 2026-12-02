@@ -14,10 +14,11 @@ import { IMG } from './media';
 const VID = /\.(mp4|mov|webm|m4v)$/i;
 const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-export function MediaViewer({ files, title, start = 0, onClose }: { files: string[]; title: string; start?: number; onClose: () => void }) {
+export function MediaViewer({ files, title, start = 0, onClose, onChange }: { files: string[]; title: string; start?: number; onClose: () => void; onChange?: (i: number) => void }) {
   const { office, notify } = useStore();
   const [i, setI] = useState(Math.min(start, Math.max(0, files.length - 1)));
   const file = files[i];
+  useEffect(() => { onChange?.(i); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); }

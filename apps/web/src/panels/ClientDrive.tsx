@@ -6,7 +6,8 @@ import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import { desktop } from '../lib/desktop';
 import { Preview, type IndexedFile } from './Archive';
-import { RAW_EXT } from '../lib/media';
+import { IMG, RAW_EXT } from '../lib/media';
+import { MediaViewer } from '../lib/MediaViewer';
 
 /**
  * As pastas do cliente como estão no Drive, para ninguém precisar abrir o Drive: uma pasta por vez, com caminho clicável,
@@ -18,6 +19,7 @@ type Kind = IndexedFile['kind'] | 'pasta';
 interface Entry { name: string; rel: string; dir: boolean; size: number; mtime: string; kind: Kind; items?: number }
 interface Listing { base: string; rel: string; crumbs: { name: string; rel: string }[]; exists: boolean; entries: Entry[]; shortcuts: { label: string; rel: string }[] }
 
+const VIDEO = /\.(mp4|mov|m4v|webm)$/i;
 const THUMB = new RegExp(String.raw`\.(png|jpe?g|webp|gif|heic|heif|mp4|mov|m4v|webm|${RAW_EXT})$`, 'i');
 const mb = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const absOf = (base: string, rel: string) => `${base.replace(/[\\/]+$/, '')}\\${rel.replace(/\//g, '\\')}`;
@@ -92,6 +94,9 @@ export function ClientDrive({ c }: { c: Client }) {
   };
 
   const files = shown.filter((e) => !e.dir);
+  // tela grande: as imagens e os vídeos desta pasta, na ordem da grade (setas passam de um para o outro, com zoom)
+  const media = files.filter((e) => IMG.test(e.name) || VIDEO.test(e.name));
+  const [viewer, setViewer] = useState<number | null>(null);
   const step = (n: number) => {
     if (!open) return;
     const i = files.findIndex((f) => f.rel === open.rel);
@@ -101,7 +106,7 @@ export function ClientDrive({ c }: { c: Client }) {
   useEffect(() => {
     if (!open) return;
     const key = (ev: KeyboardEvent) => {
-      if ((ev.target as HTMLElement)?.closest('input, textarea')) return;
+      if (viewer !== null || (ev.target as HTMLElement)?.closest('input, textarea')) return;
       if (ev.key === 'ArrowRight') step(1);
       if (ev.key === 'ArrowLeft') step(-1);
     };
@@ -157,7 +162,8 @@ export function ClientDrive({ c }: { c: Client }) {
         </div>
         {open && list && (
           <div className="drive-preview">
-            <Preview key={open.rel} c={c} f={{ rel: open.rel, size: open.size, mtime: open.mtime, kind: open.kind as IndexedFile['kind'] }} abs={absOf(list.base, open.rel)} onClose={() => setOpen(null)} />
+            <Preview key={open.rel} c={c} f={{ rel: open.rel, size: open.size, mtime: open.mtime, kind: open.kind as IndexedFile['kind'] }} abs={absOf(list.base, open.rel)} onClose={() => setOpen(null)}
+              onExpand={media.some((m) => m.rel === open.rel) ? () => setViewer(media.findIndex((m) => m.rel === open.rel)) : undefined} />
             <div className="row gap wrap drive-preview-links">
               <button className="ghost small" onClick={() => openDrive(open.rel)}><ExternalLink size={13} /> Arquivo no Drive</button>
               <button className="ghost small" onClick={() => copyLink(open.rel)}><Copy size={13} /> Copiar link</button>
@@ -167,6 +173,10 @@ export function ClientDrive({ c }: { c: Client }) {
           </div>
         )}
       </div>
+      {viewer !== null && list && media.length > 0 && (
+        <MediaViewer files={media.map((m) => absOf(list.base, m.rel))} title={list.crumbs.at(-1)?.name ?? c.name} start={viewer}
+          onChange={(i) => setOpen(media[i] ?? open)} onClose={() => setViewer(null)} />
+      )}
       {confirmDel && (
         <div className="modal-bg top" onClick={() => !deleting && setConfirmDel(null)}>
           <div className="modal drive-confirm" role="dialog" aria-modal="true" onClick={(ev) => ev.stopPropagation()}>

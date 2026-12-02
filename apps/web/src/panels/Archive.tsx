@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, FileText, Film, FolderOpen, Image, Music, PenLine, X } from 'lucide-react';
+import { ExternalLink, FileText, Film, FolderOpen, Image, Maximize2, Music, PenLine, X } from 'lucide-react';
 import type { Client } from '@office/shared';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
@@ -56,7 +56,7 @@ export function Archive() {
   );
 }
 
-export function Preview({ c, f, abs, onClose }: { c: Client; f: IndexedFile; abs: string; onClose: () => void }) {
+export function Preview({ c, f, abs, onClose, onExpand }: { c: Client; f: IndexedFile; abs: string; onClose: () => void; onExpand?: () => void }) {
   const { office, agents, notify, open } = useStore();
   const url = mediaUrl(office!.id, abs);
   const [ask, setAsk] = useState(false);
@@ -83,7 +83,7 @@ export function Preview({ c, f, abs, onClose }: { c: Client; f: IndexedFile; abs
         <button className="icon" onClick={onClose} title="Fechar a prévia"><X size={16} /></button>
       </header>
       <div className="archive-view">
-        {IMG.test(f.rel) ? <img src={url} alt="" />
+        {IMG.test(f.rel) ? <img src={url} alt="" className={onExpand ? 'zoomable' : undefined} title={onExpand ? 'Clique para ver em tela grande' : undefined} onClick={onExpand} />
           : VID.test(f.rel) ? <video src={url} controls preload="metadata" />
           : AUD.test(f.rel) ? <audio src={url} controls preload="metadata" />
           : PDF.test(f.rel) ? <iframe src={url} title={name(f.rel)} />
@@ -91,7 +91,8 @@ export function Preview({ c, f, abs, onClose }: { c: Client; f: IndexedFile; abs
           : <div className="archive-none"><KindIcon kind={f.kind} size={28} /><p className="muted small">Sem prévia para este tipo. Abra no programa do computador.</p></div>}
       </div>
       <footer className="row gap wrap">
-        <button className="primary small" onClick={() => openFile(abs)}><ExternalLink size={14} /> Abrir</button>
+        {onExpand && (IMG.test(f.rel) || VID.test(f.rel)) && <button className="primary small" onClick={onExpand}><Maximize2 size={14} /> Tela grande</button>}
+        <button className={onExpand && (IMG.test(f.rel) || VID.test(f.rel)) ? 'ghost small' : 'primary small'} onClick={() => openFile(abs)}><ExternalLink size={14} /> Abrir</button>
         {desktop && <button className="ghost small" onClick={() => desktop!.showInFolder(abs)}><FolderOpen size={14} /> Mostrar na pasta</button>}
         {PDF.test(f.rel) && editor && <button className="ghost small" onClick={() => setAsk(!ask)}><PenLine size={14} /> Editar com o PdfCraft</button>}
       </footer>
