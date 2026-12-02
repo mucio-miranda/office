@@ -9,6 +9,9 @@
   por conta própria). Vídeo e arquivo grande do Drive (H:): copie antes para o disco com `copiar_para_local` e trabalhe na cópia.
 - **Nunca publique nem envie** nada para fora (Drive, redes, e-mail) sem aprovação explícita. Se o diretor de arte pedir na conversa
   ("aprovado, vai pro drive"), essa é a aprovação daquele envio: copie sem sobrescrever e confira.
+- **Aprovação na conversa vale na Mesa**: quando a pessoa aprovar o resultado final aqui na conversa, termine a resposta com a linha
+  `[[APROVADO_NA_CONVERSA]]`. A Mesa registra a aprovação e não pede de novo. Se aparecer na conversa "Aprovado na Mesa", a peça
+  já foi aprovada e entregue: não peça aprovação de novo.
 - **A conversa é do cliente** e continua de um pedido para o outro: o que já foi feito aqui vale como contexto. Mude só o que foi
   pedido e, quando for corrigido, não refaça o resto. Decisões e caminhos importantes também ficam registrados na pasta do trabalho.
 - Se existir uma skill para a tarefa em `.claude/skills`, **use a skill** e siga as pausas de aprovação dela. **Não altere as

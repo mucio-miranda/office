@@ -744,6 +744,8 @@ export interface ClientSession {
 
 /** Marcador que o agente escreve quando para num checkpoint e precisa de aprovação humana. */
 export const APPROVAL_MARKER = '[[AGUARDANDO_APROVACAO]]';
+/** O funcionário avisa que a pessoa aprovou o resultado final na conversa: a Mesa registra e não pede de novo. */
+export const APPROVED_MARKER = '[[APROVADO_NA_CONVERSA]]';
 
 // ---------- mundo 3D ----------
 

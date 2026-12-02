@@ -3,7 +3,7 @@ import { archiveWorker, createSession, createWorker, sessionFor, sessionsOf, tit
 import { handoffHelper } from './helpers.ts';
 import path from 'node:path';
 import {
-  APPROVAL_MARKER, BRIEFING_FIELDS, NETWORK_LABEL, STAGE_AGENT, STAGE_LABEL, processById, uid,
+  APPROVAL_MARKER, APPROVED_MARKER, BRIEFING_FIELDS, NETWORK_LABEL, STAGE_AGENT, STAGE_LABEL, processById, uid,
   type AgentJob, type AgentProfile, type Briefing, type CalendarEvent, type Client, type Demand, type DemandKind, type Network, type Office,
   type Learning, type ProcessDef, type Publish, type ReviewMark, type Stage, type StageLogEntry, type Worker,
 } from '@office/shared';
@@ -13,7 +13,7 @@ import { clientDir, folderName, indexClient, indexSummary, writeNew } from '../c
 import { clientPaths } from '../clients/layout.ts';
 import { nicheOf } from '../clients/moodboard.ts';
 import { clientDriveFolder, driveInfo, driveSubdir, sendToDrive, type DriveItem } from '../clients/drive.ts';
-import { addMessage, cancelJob, enqueueJob, followUpJob, interruptJob, replyToJob } from './runtime.ts';
+import { addMessage, cancelJob, enqueueJob, followUpJob, interruptJob, noteForNextTurn, replyToJob } from './runtime.ts';
 import { baseCheck, captionFrom, isInsideAny, latestFiles, marksText, newerFiles, processFiles, slug } from './outputs.ts';
 import { mentionedDirs } from './permissions.ts';
 import { expandCommand, guessKind, listSkills, parseLearnings } from './skills.ts';
@@ -124,6 +124,7 @@ ${missing.length ? `\n## Não encontrei na pasta do cliente\n${missing.map((m) =
 - Grave nas pastas reais do cliente, seguindo o padrão que já existe aqui. Não crie uma estrutura nova sem precisar. Se o CLAUDE.md da raiz mandar o trabalho para outra pasta (o Drive da agência, com uma pasta de trabalho por pedido, e os temporários fora dele), siga o CLAUDE.md e as skills: as peças citadas com caminho completo aparecem na mesa, desde que a pasta esteja liberada no escritório. Se ela estiver indisponível (Drive fechado, disco fora), pare e peça para abrir; não grave em outro lugar como alternativa.
 - Quando precisar de uma decisão (proposta, referência, amostra), pare com a linha \`${APPROVAL_MARKER}\` e cite os caminhos completos do que mostrar: as peças aparecem na mesa do diretor de arte.
 - Só envie ao Drive quando o diretor de arte pedir nesta conversa: copie sem sobrescrever e confira depois. Não publique em rede nenhuma.
+- Se o diretor de arte aprovar o resultado final nesta conversa ("aprovado", "pode entregar"), termine a resposta com a linha \`${APPROVED_MARKER}\`: a Mesa registra a aprovação e não pede de novo. Não use essa linha para aprovação de uma etapa do meio (referência, amostra).
 - Ao terminar, responda com um resumo curto e os caminhos completos das peças finais. Não altere as skills.`;
 }
 
@@ -473,6 +474,15 @@ export function approveDemand(demandId: string, by: string) {
   return runStage(fresh, nextAfter(fresh, 'aprovacao') ?? 'agendado', by);
 }
 
+/** Aprovação feita fora da conversa (na Mesa): aparece na conversa da demanda, para ninguém aprovar de novo lá. */
+export function tellConversation(demandId: string, text: string) {
+  const job = one<AgentJob>('SELECT * FROM jobs WHERE demand_id = ? AND worker_id IS NOT NULL ORDER BY created_at DESC LIMIT 1', demandId)
+    ?? one<AgentJob>("SELECT * FROM jobs WHERE demand_id = ? AND (stage IS NULL OR stage != 'aprovacao') ORDER BY created_at DESC LIMIT 1", demandId);
+  if (!job) return;
+  addMessage(job.id, job.officeId, 'sistema', text);
+  noteForNextTurn(job.id, `[Aviso do Office] ${text}`);
+}
+
 export function requestChanges(demandId: string, text: string, by: string, marks: ReviewMark[] = []) {
   const d = getDemand(demandId);
   if (!d) return 'Demanda não encontrada.';
@@ -559,7 +569,8 @@ export function onJobFinished(job: AgentJob, finalText: string, ok: boolean) {
     return;
   }
   const by = `agent:${job.agentId}`;
-  const summary = finalText.replace(APPROVAL_MARKER, '').trim().slice(0, 2500);
+  const approvedInChat = ok && finalText.includes(APPROVED_MARKER);
+  const summary = finalText.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim().slice(0, 2500);
   if (!ok) {
     addLog(d, { stage: job.stage, by, jobId: job.id, text: summary || 'A tarefa parou com erro.', result: 'erro' }, { auto: false });
     notice(d.officeId, `"${d.title}" parou com erro na etapa ${STAGE_LABEL[job.stage]}`, { demandId: d.id, agentId: job.agentId });
@@ -589,6 +600,15 @@ export function onJobFinished(job: AgentJob, finalText: string, ok: boolean) {
   saveLearnings(job, d, finalText);
   const files = processFiles({ finalText, since: job.turnStartedAt ?? job.createdAt, clientDir: dir, inside: isInsideAny(office) });
   const fresh = addLog(d, { stage: job.stage, by, jobId: job.id, text: summary, result: 'feito', files, version: nextVersion(d, job.stage) });
+  // aprovado na conversa: a Mesa registra a aprovação de quem pediu e entrega, sem pedir de novo
+  if (approvedInChat && fresh.pipeline.includes('aprovacao')) {
+    const who = (job as AgentJob & { createdBy?: string }).createdBy?.startsWith('user:') ? (job as AgentJob & { createdBy: string }).createdBy : by;
+    const done = addLog(fresh, { stage: 'aprovacao', by: who, jobId: job.id, text: 'Aprovado na conversa.', result: 'aprovado' });
+    runStage(done, nextAfter(done, 'aprovacao') ?? 'agendado', who);
+    void import('./calendar.ts').then((m) => m.deliverApproved(d.officeId, d.id, who)).catch(() => { /* a entrega pode ser feita na Mesa */ });
+    logActivity(d.officeId, who, 'aprovou na conversa', d.title);
+    return;
+  }
   if (!fresh.auto) return;
   const next = nextAfter(fresh, job.stage);
   if (next) runStage(fresh, next, by);

@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { APPROVAL_MARKER, uid, type AgentJob, type AgentProfile, type Client, type Demand, type JobMessage, type Office, type Stage, type Worker } from '@office/shared';
+import { APPROVAL_MARKER, APPROVED_MARKER, uid, type AgentJob, type AgentProfile, type Client, type Demand, type JobMessage, type Office, type Stage, type Worker } from '@office/shared';
 import { config } from '../config.ts';
 import { all, insert, now, one, update, logActivity } from '../db.ts';
 import { broadcast, invalidate } from '../realtime.ts';
@@ -57,6 +57,12 @@ function closeLiveInput(jobId: string) {
 }
 /** Novidade que chegou com o funcionário esperando você (ex.: o ajudante terminou): entra junto com a sua resposta. */
 const notes = new Map<string, string>();
+/** Recado para a próxima vez que esta conversa andar (ex.: aprovado na Mesa), sem acordar o funcionário agora. */
+export function noteForNextTurn(jobId: string, text: string) {
+  notes.set(jobId, notes.has(jobId) ? `${notes.get(jobId)}
+
+${text}` : text);
+}
 
 /** Token de cada tarefa rodando: o servidor MCP `office` só alcança o cliente dela. Vive na memória e some ao fim. */
 const jobTokens = new Map<string, string>();
@@ -549,7 +555,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
           saveSession(ev.thread_id);
         } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message') {
           finalText = ev.item.text ?? '';
-          const visible = finalText.replace(APPROVAL_MARKER, '').trim();
+          const visible = finalText.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim();
           if (visible) addMessage(jobId, office.id, 'agente', visible);
         } else if (ev.type === 'item.started' && ev.item?.type === 'mcp_tool_call') {
           addMessage(jobId, office.id, 'ferramenta', [ev.item.server, ev.item.tool].join(' · '));
@@ -566,7 +572,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
         // só grava quando muda de verdade (o medidor não precisa de cada passo)
         if (ctx && Math.abs(ctx - lastCtx) >= 5_000) { lastCtx = ctx; setJob(jobId, { contextTokens: ctx }); }
         for (const block of ev.message?.content ?? []) {
-          if (block.type === 'text' && block.text?.trim()) addMessage(jobId, office.id, 'agente', block.text.replace(APPROVAL_MARKER, '').trim());
+          if (block.type === 'text' && block.text?.trim()) addMessage(jobId, office.id, 'agente', block.text.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim());
           if (block.type === 'tool_use') addMessage(jobId, office.id, 'ferramenta', describeTool(block.name, block.input ?? {}));
         }
       } else if (ev.type === 'rate_limit_event') {

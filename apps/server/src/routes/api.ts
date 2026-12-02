@@ -30,7 +30,7 @@ import { discoverClients } from '../clients/discover.ts';
 import { removeSquad, saveSquad, setClientSquad, squadOfClient, squadsOf } from '../clients/squads.ts';
 import { listSkills } from '../agents/skills.ts';
 import { SESSION_ID, listSessions, sessionFile, sessionTail } from '../agents/sessions.ts';
-import { startTurnover, closeSession, newSession, resumeAsSession, adoptFiles, approveDemand, clientMessage, decideLearning, defaultPipeline, grantDirs, deskInfo, driveDraft, jobCwd, manualEdits, markPublished, pausePipeline, processPipeline, publishDraft, requestChanges, schedulePublish, sendDemandToDrive, startBriefing, startPipeline } from '../agents/pipeline.ts';
+import { startTurnover, closeSession, newSession, resumeAsSession, adoptFiles, approveDemand, clientMessage, tellConversation, decideLearning, defaultPipeline, grantDirs, deskInfo, driveDraft, jobCwd, manualEdits, markPublished, pausePipeline, processPipeline, publishDraft, requestChanges, schedulePublish, sendDemandToDrive, startBriefing, startPipeline } from '../agents/pipeline.ts';
 import { marksText } from '../agents/outputs.ts';
 import { clientBoard, moodboardList, nicheBoard } from '../clients/moodboard.ts';
 import { requestCommand } from '../agents/commands.ts';
@@ -1096,7 +1096,10 @@ export async function api(app: FastifyInstance) {
         if (!requireWorker(req, reply)) return;
         const { officeId, id } = req.params as any;
         const res = await approveAndDeliver(officeId, id, `user:${req.user.id}`, again);
-        return typeof res === 'string' ? reply.code(409).send({ error: res }) : res;
+        if (typeof res === 'string') return reply.code(409).send({ error: res });
+        // aprovada na Mesa: a conversa da demanda mostra, para ninguém aprovar de novo lá
+        if (!again && res.post.demandId) tellConversation(res.post.demandId, `${res.post.theme}: aprovada na Mesa por ${req.user.name} e entregue na pasta do mês. Não precisa aprovar de novo aqui.`);
+        return res;
       });
     }
     // agenda da social media: o que está pronto na pasta do mês, em produção, agendado e postado
@@ -1626,7 +1629,9 @@ export async function api(app: FastifyInstance) {
       const err = approveDemand(id, by);
       if (err) return reply.code(409).send({ error: err });
       const sent = await deliverApproved(officeId, id, by);
-      return { ok: true, entregues: sent.total - sent.errors.length, erros: sent.errors };
+      const n = sent.total - sent.errors.length;
+      tellConversation(id, `Aprovado na Mesa por ${req.user.name}${n ? `: ${n} peça(s) entregue(s) na pasta do mês` : ''}. Não precisa aprovar de novo aqui.`);
+      return { ok: true, entregues: n, erros: sent.errors };
     });
     const mark = z.object({ file: z.string().min(1), x: z.number().min(0).max(1), y: z.number().min(0).max(1), w: z.number().min(0).max(1), h: z.number().min(0).max(1), note: z.string().trim().min(1).max(500) });
     pipelineAction('ajustes', (id, req) => requestChanges(id, String((req.body as any).text), `user:${req.user.id}`, (req.body as any).marks ?? []),
