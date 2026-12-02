@@ -207,7 +207,7 @@ export function AgentPanel() {
         )}
 
         <form className={`composer ${attach.dragging ? 'drop-on' : ''}`} onSubmit={submit} {...attach.bind}>
-          <textarea rows={2} value={text} disabled={busy}
+          <textarea data-chat rows={2} value={text} disabled={busy}
             placeholder={busy ? 'Trabalhando…' : job ? `Responder a ${agent.name}…` : 'Descreva a tarefa…'}
             onChange={(e) => setText(e.target.value)} onPaste={attach.onPaste}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} />

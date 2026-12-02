@@ -64,7 +64,7 @@ export function PersonChat() {
         })}
       </div>
       <form className="dm-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        <textarea rows={2} value={text} placeholder={`Mensagem para ${person.name}`} onChange={(e) => setText(e.target.value)}
+        <textarea data-chat rows={2} value={text} placeholder={`Mensagem para ${person.name}`} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <button className="primary small" disabled={!text.trim() || sending}><ArrowUp size={14} /> Enviar</button>
       </form>

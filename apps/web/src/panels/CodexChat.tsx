@@ -31,7 +31,7 @@ export function CodexChat({ url, writable }: { url: string; writable: boolean })
     <p className="muted small">Consulta o briefing e as skills em modo de leitura. Produção de arquivos e navegador ficam para uma sessão de produção.</p>
     {turns.map(t => <article key={t.seq} style={{ whiteSpace: 'pre-wrap' }}><p><b>Equipe</b> · {t.prompt}</p><p><b>GPT Codex</b> · {t.answer}</p></article>)}
     {writable && <form onSubmit={send}>
-      <textarea aria-label="Mensagem para GPT Codex" placeholder="/fluxo-trabalho Onde ficam os temporários?" maxLength={16000}
+      <textarea data-chat aria-label="Mensagem para GPT Codex" placeholder="/fluxo-trabalho Onde ficam os temporários?" maxLength={16000}
         value={text} disabled={busy} onChange={e => setText(e.target.value)} />
       <button className="primary" disabled={busy || !text.trim()}>{busy ? 'Consultando…' : 'Enviar'}</button>
     </form>}

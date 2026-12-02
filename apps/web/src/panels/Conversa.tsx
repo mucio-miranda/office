@@ -328,7 +328,7 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
                 ))}
               </div>
             )}
-            <textarea ref={input} rows={1} value={text} title="Enter envia · Shift+Enter quebra a linha · / mostra os comandos · arraste ou cole arquivos" aria-label={`Mensagem para a conversa de ${c.name}`}
+            <textarea data-chat ref={input} rows={1} value={text} title="Enter envia · Shift+Enter quebra a linha · / mostra os comandos · arraste ou cole arquivos" aria-label={`Mensagem para a conversa de ${c.name}`}
               placeholder={running ? 'Pode mandar: as mensagens se juntam e entram quando ele terminar esta parte' : active ? 'Responda à decisão pedida…' : `O que fazer para ${c.name}? (/ mostra os comandos)`}
               onChange={(e) => setText(e.target.value)} onPaste={attach.onPaste}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />

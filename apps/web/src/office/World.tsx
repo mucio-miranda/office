@@ -22,6 +22,7 @@ import { MoodboardWall } from './MoodboardWall';
 
 const MAQUETE_WALL: Record<string, string> = { branca: '#f3f3f1', preta: '#1f2023', concreto: '#a3a29d', madeira: '#99693f', vidro: '#bfe6f5', 'vidro-fume': '#39444c' };
 import { agentDeskItemFor, agentDir, agentOverridden, agentSeat, buildingRect, deskDir, deskItemFor, fixoItemFor, isFixedAgent, roleOf, workerSpot, wallRuns, FURNITURE, HUMAN_DESKS, distToFurniture, ROOMS, SPAWN, WALL_H, blocked, deskSeat, findPath, freeSpotNear, roomAt, step, tileAt, type Furniture, type HumanDesk } from './layout';
+import { visibleChatBox } from '../lib/chatBox';
 
 /** Estado do jogador fora do React: atualizado a cada quadro sem re-render. */
 export const player = {
@@ -723,7 +724,8 @@ export function World({ onNearby, active }: { onNearby: (n: Nearby | null) => vo
   useEffect(() => {
     const setDrone = (on: boolean) => { if (useStore.getState().drone !== on) useStore.setState({ drone: on }); };
     const down = (e: KeyboardEvent) => {
-      if (typing()) return;
+      // digitando, ou com uma conversa aberta na tela: as letras não andam nem giram o mapa
+      if (typing() || visibleChatBox()) return;
       // Espaço segurado = modo drone (e não rola a página)
       if (e.code === 'Space') {
         e.preventDefault();

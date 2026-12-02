@@ -24,6 +24,7 @@ import { canDecorate, setEditing, useDecor } from './office/decor/state';
 import { THEMES, useTheme } from './lib/theme';
 import { defaultWall, useWallTool } from './office/decor/walls';
 import { desktop, type UpdateState } from './lib/desktop';
+import { visibleChatBox } from './lib/chatBox';
 
 type NavId = Exclude<PanelId, 'agente'>;
 const NAV: { id: NavId; icon: typeof Box; label: string; key: string }[] = [
@@ -85,6 +86,9 @@ export function OfficeView() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); return; }
       if (e.key === 'Escape') { setPalette(false); if (typing) el!.blur(); else open(null); return; }
       if (typing || palette || e.ctrlKey || e.metaKey || e.altKey) return;
+      // conversa aberta na tela: letra não é atalho; vai para a caixa da conversa (o caractere entra nela)
+      const chat = visibleChatBox();
+      if (chat && e.key.length === 1) { if (!chat.disabled) chat.focus(); return; }
       const k = e.key.toLowerCase();
       const nav = NAV.find((d) => d.key.toLowerCase() === k);
       if (nav) { open(nav.id); return; }
