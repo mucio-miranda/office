@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Check, Clock, CloudUpload, Copy, CornerLeftUp, ExternalLink, FileText, FolderOpen, Maximize2, Megaphone, RotateCcw, Send, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock, CloudUpload, Copy, CornerLeftUp, ExternalLink, FileText, FolderOpen, Maximize2, Megaphone, RotateCcw, Send, Trash2, X } from 'lucide-react';
 import { NETWORKS, NETWORK_LABEL, STAGE_LABEL, type Demand, type Network, type ReviewMark, type StageLogEntry } from '@office/shared';
 import { useStore } from '../lib/store';
 import { api, getToken, mediaUrl } from '../lib/api';
@@ -67,6 +67,40 @@ function MarkableImage({ src, marks, onMark, onOpen, offset = 0 }: { src: string
 /** A prancha (referência | composição | tunada) vem primeiro; a comparação do tunning, depois das peças. */
 const fileRank = (f: string) => (/_PRANCHA/i.test(f) ? 0 : /comparacao\.jpg$/i.test(f) ? 2 : IMG.test(f) || VID.test(f) ? 1 : 3);
 const ordered = (files: string[]) => [...files].sort((a, b) => fileRank(a) - fileRank(b) || a.localeCompare(b));
+/** Arquivos de apoio da revisão (prancha, comparação do tunning, textos): não vão para a pasta do cliente. */
+const AUX = /_PRANCHA|comparacao|\.(md|txt|srt|json|csv)$/i;
+
+/** Carrossel da mesa: uma lâmina por vez, com setas, o contador e as miniaturas para pular direto. */
+function Slides({ title, files, render, officeId }: { title?: string; files: string[]; render: (f: string) => ReactNode; officeId: string }) {
+  const [i, setI] = useState(0);
+  const n = files.length;
+  useEffect(() => { if (i >= n) setI(0); }, [n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const f = files[Math.min(i, n - 1)];
+  if (!f) return null;
+  return (
+    <section className="review-slides">
+      {(title || n > 1) && <div className="row gap"><b className="small truncate">{title}</b>{n > 1 && <span className="muted small mono">{i + 1}/{n}</span>}</div>}
+      <div className="review-slide">
+        {render(f)}
+        {n > 1 && (
+          <>
+            <button type="button" className="icon post-nav prev" aria-label="Lâmina anterior" disabled={i === 0} onClick={() => setI(i - 1)}><ChevronLeft size={20} /></button>
+            <button type="button" className="icon post-nav next" aria-label="Próxima lâmina" disabled={i >= n - 1} onClick={() => setI(i + 1)}><ChevronRight size={20} /></button>
+          </>
+        )}
+      </div>
+      {n > 1 && (
+        <div className="post-strip review-slide-strip">
+          {files.map((x, k) => (
+            <button key={x} type="button" className={k === i ? 'on' : ''} title={base(x)} onClick={() => setI(k)}>
+              <img src={`/api/offices/${officeId}/thumb?w=120&path=${encodeURIComponent(x)}`} alt="" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -98,7 +132,18 @@ export function ReviewDesk({ d, onClose }: { d: Demand; onClose: () => void }) {
   useEffect(() => { setSel(Math.max(0, versions.length - 1)); }, [versions.length]);
 
   const v: StageLogEntry | undefined = versions[sel];
-  const hasPosts = useStore((s) => s.posts.some((p) => p.demandId === d.id && p.status !== 'cancelado'));
+  const allPosts = useStore((s) => s.posts);
+  const posts = useMemo(() => allPosts.filter((p) => p.demandId === d.id && p.status !== 'cancelado'), [allPosts, d.id]);
+  const hasPosts = posts.length > 0;
+  // o que vai (ou já foi) para a pasta do mês de cada peça: é isso que a mesa mostra em destaque
+  const [pieces, setPieces] = useState<Record<string, string[]>>({});
+  const postsKey = posts.map((p) => `${p.id}:${p.updatedAt}`).join(',');
+  useEffect(() => {
+    let alive = true;
+    for (const p of posts) api<{ files: string[] }>(`/api/offices/${office!.id}/posts/${p.id}/pecas`).then((r) => alive && setPieces((x) => ({ ...x, [p.id]: r.files }))).catch(() => {});
+    return () => { alive = false; };
+  }, [postsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const postFiles = Object.values(pieces).flat();
   const active = jobs.find((j) => j.demandId === d.id && ['fila', 'rodando', 'aguardando'].includes(j.status));
   const waiting = d.stage === 'aprovacao' && d.status === 'aprovacao' && !active;
   // o funcionário parou no meio para pedir uma decisão: a resposta continua a mesma conversa
@@ -140,6 +185,29 @@ export function ReviewDesk({ d, onClose }: { d: Demand; onClose: () => void }) {
     if (ok) { setMarks([]); setText(''); notify('Ajustes enviados: a equipe vai fazer uma versão nova'); onClose(); }
   };
 
+  const figure = (f: string) => (
+    <figure key={f} className="review-file">
+      {IMG.test(f) ? (
+        <MarkableImage src={mediaUrl(office!.id, f)} offset={0} onOpen={() => setViewing(f)}
+          marks={[...pastMarks(f), ...marks.filter((m) => m.file === f)]}
+          onMark={canMark ? (r) => { setPending({ ...r, file: f }); setNote(''); } : undefined} />
+      ) : VID.test(f) ? (
+        <VideoNote src={mediaUrl(office!.id, f)} onTime={waiting || asking ? (t) => setText((x) => `${x}${x && !x.endsWith('\n') ? '\n' : ''}${base(f)} em ${t}: `) : undefined} />
+      ) : TXT.test(f) ? (
+        <TextPreview officeId={office!.id} file={f} />
+      ) : (
+        <div className="review-other"><FileText size={28} /><span>{base(f)}</span></div>
+      )}
+      <figcaption>
+        <span className="truncate" title={f}>{info && f.toLowerCase().startsWith(info.folder.toLowerCase()) ? f.slice(info.folder.length + 1) : f}</span>
+        {(IMG.test(f) || VID.test(f)) && <button type="button" className="icon" title="Ver em tela grande (passa as outras peças com as setas)" onClick={() => setViewing(f)}><Maximize2 size={13} /></button>}
+        <button type="button" className="icon" title="Abrir arquivo" onClick={() => desktop ? openFile(f) : window.open(mediaUrl(office!.id, f), '_blank', 'noopener,noreferrer')}><ExternalLink size={13} /></button>
+        <button type="button" className="icon" title="Copiar caminho" onClick={() => navigator.clipboard ? navigator.clipboard.writeText(f).then(() => notify('Caminho copiado'), () => notify(f)) : notify(f)}><Copy size={13} /></button>
+        {desktop && <button type="button" className="icon" title="Mostrar na pasta" onClick={() => desktop?.showInFolder(f)}><FolderOpen size={13} /></button>}
+      </figcaption>
+    </figure>
+  );
+
   return (
     <div className="modal-bg top" onClick={onClose}>
       <div className="modal review" onClick={(e) => e.stopPropagation()}>
@@ -160,32 +228,25 @@ export function ReviewDesk({ d, onClose }: { d: Demand; onClose: () => void }) {
             )}
             <PostCards d={d} onAdjust={waiting ? (prefix) => setText((x) => `${x}${x && !x.endsWith('\n') ? '\n' : ''}${prefix}`) : undefined} />
             {!v && !hasPosts && <p className="muted">Nenhuma peça registrada ainda. Elas aparecem aqui quando um funcionário termina uma etapa.</p>}
-            {v && (
-              <div className="review-files">
-                {ordered(v.files!).map((f) => (
-                  <figure key={f} className="review-file">
-                    {IMG.test(f) ? (
-                      <MarkableImage src={mediaUrl(office!.id, f)} offset={0} onOpen={() => setViewing(f)}
-                        marks={[...pastMarks(f), ...marks.filter((m) => m.file === f)]}
-                        onMark={canMark ? (r) => { setPending({ ...r, file: f }); setNote(''); } : undefined} />
-                    ) : VID.test(f) ? (
-                      <VideoNote src={mediaUrl(office!.id, f)} onTime={waiting || asking ? (t) => setText((x) => `${x}${x && !x.endsWith('\n') ? '\n' : ''}${base(f)} em ${t}: `) : undefined} />
-                    ) : TXT.test(f) ? (
-                      <TextPreview officeId={office!.id} file={f} />
-                    ) : (
-                      <div className="review-other"><FileText size={28} /><span>{base(f)}</span></div>
-                    )}
-                    <figcaption>
-                      <span className="truncate" title={f}>{info && f.toLowerCase().startsWith(info.folder.toLowerCase()) ? f.slice(info.folder.length + 1) : f}</span>
-                      {(IMG.test(f) || VID.test(f)) && <button type="button" className="icon" title="Ver em tela grande (passa as outras peças com as setas)" onClick={() => setViewing(f)}><Maximize2 size={13} /></button>}
-                      <button type="button" className="icon" title="Abrir arquivo" onClick={() => desktop ? openFile(f) : window.open(mediaUrl(office!.id, f), '_blank', 'noopener,noreferrer')}><ExternalLink size={13} /></button>
-                      <button type="button" className="icon" title="Copiar caminho" onClick={() => navigator.clipboard ? navigator.clipboard.writeText(f).then(() => notify('Caminho copiado'), () => notify(f)) : notify(f)}><Copy size={13} /></button>
-                      {desktop && <button type="button" className="icon" title="Mostrar na pasta" onClick={() => desktop?.showInFolder(f)}><FolderOpen size={13} /></button>}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            )}
+            {posts.map((p) => (pieces[p.id]?.length ? <Slides key={p.id} officeId={office!.id} files={pieces[p.id]} render={figure}
+              title={`${p.number != null ? `${String(p.number).padStart(2, '0')} · ` : ''}${p.theme}`} /> : null))}
+            {v && (() => {
+              const all = ordered(v.files!);
+              // sem peças do calendário, o destaque são as imagens e os vídeos da versão; prancha, comparação e textos ficam recolhidos
+              const finals = hasPosts ? [] : all.filter((f) => !AUX.test(f) && (IMG.test(f) || VID.test(f)));
+              const rest = all.filter((f) => !finals.includes(f) && !postFiles.some((x) => x.toLowerCase() === f.toLowerCase()));
+              return (
+                <>
+                  {finals.length > 0 && <Slides officeId={office!.id} files={finals} render={figure} />}
+                  {rest.length > 0 && (
+                    <details className="review-rest" open={!finals.length && !postFiles.length}>
+                      <summary className="muted small">Arquivos de trabalho desta versão, que não vão para a pasta ({rest.length})</summary>
+                      <div className="review-files">{rest.map(figure)}</div>
+                    </details>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <aside className="review-side">
             {info && <p className="muted small review-path" title={info.folder}>Pasta do cliente: <code>{info.folder}</code></p>}
@@ -265,8 +326,8 @@ export function ReviewDesk({ d, onClose }: { d: Demand; onClose: () => void }) {
           </aside>
         </div>
       </div>
-      {viewing && v && (() => {
-        const media = ordered(v.files!).filter((f) => IMG.test(f) || VID.test(f));
+      {viewing && (() => {
+        const media = Object.values(pieces).find((l) => l.includes(viewing)) ?? (v ? ordered(v.files!).filter((f) => IMG.test(f) || VID.test(f)) : [viewing]);
         return <MediaViewer files={media} start={Math.max(0, media.indexOf(viewing))} title={d.title} onClose={() => setViewing(null)} />;
       })()}
     </div>
