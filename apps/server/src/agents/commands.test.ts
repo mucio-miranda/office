@@ -13,9 +13,9 @@ const plain = mkdtempSync(path.join(os.tmpdir(), 'office-cmd-'));
 test('pedido de comando: só git push e gh repo create, montados pelo Office e sem shell', () => {
   const push = buildCommand({ acao: 'git_push', pasta: repo });
   assert.deepEqual([push.bin, ...push.args], ['git', 'push', '-u', 'origin', 'main']);
-  const gh = buildCommand({ acao: 'gh_repo_create', pasta: repo, nome: 'mucio-miranda/site-falconi', visibilidade: 'privado' });
-  assert.deepEqual(gh.args.slice(0, 4), ['repo', 'create', 'mucio-miranda/site-falconi', '--private']);
-  assert.match(commandLine(gh), /^gh repo create mucio-miranda\/site-falconi --private --source /);
+  const gh = buildCommand({ acao: 'gh_repo_create', pasta: repo, nome: 'mucio-miranda/site-cliente', visibilidade: 'privado' });
+  assert.deepEqual(gh.args.slice(0, 4), ['repo', 'create', 'mucio-miranda/site-cliente', '--private']);
+  assert.match(commandLine(gh), /^gh repo create mucio-miranda\/site-cliente --private --source /);
 
   assert.throws(() => buildCommand({ acao: 'rm', pasta: repo }), /acao/);
   assert.throws(() => buildCommand({ acao: 'git_push', pasta: plain }), /git init/);

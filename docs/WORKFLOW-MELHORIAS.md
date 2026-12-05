@@ -1,6 +1,6 @@
 # Melhorias de workflow a partir do uso real (15/11/2026)
 
-Base: sessão de 14-15/11 no Claude Code com o site do Dr. Alex Laurentino (critique, ajustes, troca de fotos das
+Base: sessão de 14-15/11 no Claude Code com o site de um cliente de advocacia (critique, ajustes, troca de fotos das
 "Quatro etapas" com tunning), o carrossel do Múcio e as ideias da DM. É o mesmo ritmo dos outros clientes e o que
 vai migrar para o Office. Cada item diz o que aconteceu, o que custou e o que o Office deveria fazer.
 
@@ -58,7 +58,7 @@ Aprendidas nesta sessão, e que hoje só existem na conversa:
 - criminalista: nada de sorriso em etapas de momento tenso; o que se quer passar é confiança, autoridade e empatia;
 - a pasta `NOVL` é de outro advogado;
 - evitar as fotos com o logo da OAB (OUT97–111);
-- tunning padrão do Dr. Alex: luz quente lateral, fundo em penumbra, sem reflexo azul nos óculos.
+- tunning padrão desse cliente: luz quente lateral, fundo em penumbra, sem reflexo azul nos óculos.
 
 **No Office:** um bloco `regras_imagem` no `marca.json`/BRIEFING, que o funcionário lê antes de sugerir fotos. O bloco
 `Aprendizados:` (v0.10) deveria propor a gravação ali, com aprovação.
@@ -93,11 +93,11 @@ dezembro, nessa ordem: 1 (escolha na Mesa), 2 (tunning como ferramenta, com prom
 fotos com etiquetas e "já usada") e 3 (diário com desfazer).
 
 ## Parte 2 (15/11/2026): sites, do teste à produção
-Base: o fechamento do site do Dr. Alex (repo `mucio-miranda/site-alex-laurentino`, Netlify ligada ao git).
+Base: o fechamento do site desse cliente (repositório privado, Netlify ligada ao git).
 
 ### 13. O ciclo real de site é "prévia → olhar no celular → ajuste curto → publicar"
 - **Hoje:** cada pedido vira commit no branch `movimento`, deploy de prévia automático
-  (`movimento--alexlaurentino.netlify.app`), e o "publique" faz merge no `main`. Foram ~40 ciclos num dia.
+  (endereço de prévia da Netlify), e o "publique" faz merge no `main`. Foram ~40 ciclos num dia.
 - **No Office:** um card de site com dois botões fixos, **Abrir prévia** e **Publicar**, e a lista do que muda entre
   a prévia e o ar. "Publicar" só aparece com o OK do diretor (a permissão automática barrou um merge sem pedido
   explícito, e estava certa).
@@ -127,10 +127,10 @@ Base: o fechamento do site do Dr. Alex (repo `mucio-miranda/site-alex-laurentino
   degradê suave nas bases das fotos, movimento que "emerge do escuro", edição fotográfica real a partir da original.
 - Todo CTA vai direto ao WhatsApp; formulário de contato foi desativado.
 
-## Parte 3 (15/11/2026): conteúdo de feed, do calendário à pasta do mês (Dra. Ana Catunda)
+## Parte 3 (15/11/2026): conteúdo de feed, do calendário à pasta do mês (cliente da área da saúde)
 
 Peças 01 a 04 de novembro, com várias rodadas de correção. Notas de levantamento em
-`C:\REZZU-TEMP\DRA. ANA GABRIELA CATUNDA\2026-11-15 artes feed novembro\levantamento\NOTAS-OFFICE.md` (banco de fotos, datas do feed pelo shortcode, origem do material).
+`NOTAS-OFFICE.md` na pasta temporária do trabalho (banco de fotos, datas do feed pelo shortcode, origem do material).
 
 ### 18. Cada peça com estado e entrega automática
 Toda peça passou por composição > tunning > conferência > aprovação > entrega, e a entrega (copiar para a pasta do mês com

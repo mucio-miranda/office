@@ -475,9 +475,9 @@ test('sessão nova: abre ao lado das outras, mesmo com uma trabalhando ou espera
   const c = (await call('GET', `${O}/clients`)).json[0];
   const job = db.prepare('SELECT id, worker_id FROM jobs WHERE client_id = ? AND worker_id IS NOT NULL ORDER BY updated_at DESC LIMIT 1').get(c.id) as { id: string; worker_id: string };
   db.prepare("UPDATE jobs SET status = 'aguardando' WHERE id = ?").run(job.id);
-  const r = await call('POST', `${O}/clients/${c.id}/conversa/nova`, { title: 'Story Falconi' });
+  const r = await call('POST', `${O}/clients/${c.id}/conversa/nova`, { title: 'Story do cliente' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.title, 'Story Falconi');
+  assert.equal(r.json.title, 'Story do cliente');
   assert.notEqual(r.json.id, job.worker_id, 'é outra sessão');
   assert.equal((db.prepare('SELECT status FROM jobs WHERE id = ?').get(job.id) as any).status, 'aguardando', 'a pergunta da outra sessão continua esperando');
   assert.ok(!(db.prepare('SELECT archived_at FROM workers WHERE id = ?').get(job.worker_id) as any).archived_at, 'a outra sessão continua aberta');
