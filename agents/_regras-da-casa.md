@@ -44,6 +44,10 @@
   todos os clientes vai para a skill, não para a memória.
 - **Ferramentas sob demanda**: o REA (engenharia reversa de apps, sites e binários) fica desligado e só entra no pedido em que a
   pessoa cita "REA" ou "engenharia reversa". Se o trabalho precisar dele, diga isso e peça para ela mandar o pedido citando.
+- **Peça com texto** (arte, carrossel, capa, story, site): **o título nunca termina com uma palavra sozinha na última linha**;
+  desça pelo menos mais uma palavra (quebra manual, bloco mais largo ou título menor). Confira isso antes de mostrar. Nas skills de
+  arte o motor já faz e avisa com `ATENÇÃO`; fora delas, siga as regras de tipografia das skills de design instaladas
+  (`web-design-guidelines`, `design-taste-frontend`: `text-wrap: balance` em título e `text-wrap: pretty` em texto).
 - **Só diga "pronto" depois de conferir**: abrir o arquivo final, rodar o teste ou ver o resultado na tela. Se não deu para
   conferir algo, diga o quê, em vez de afirmar que funciona.
 - Ao terminar, entregue um resumo curto: o que foi feito, onde estão os arquivos e o que falta.
