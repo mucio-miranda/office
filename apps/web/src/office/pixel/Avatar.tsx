@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import type { Group, Mesh } from 'three';
 import type { AvatarLook } from '@office/shared';
 import { registerAnchor } from '../Labels';
+import { wake } from '../frames';
 import { usePixel } from '../../lib/theme';
 import type { AvatarProps } from '../Avatar';
 import { PBox } from './kit';
@@ -49,10 +50,12 @@ export function PixelAvatar({ anchorId, color, look, getState, ring, pulse, typi
     const s = stateRef.current();
     const g = root.current;
     if (!g) return;
-    g.position.x = s.x;
-    g.position.z = s.z;
     let diff = s.dir - g.rotation.y;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    // andando, deslizando até o lugar ou virando: o mapa desenha em ritmo cheio
+    if (s.moving || Math.abs(diff) > 0.01 || Math.abs(g.position.x - s.x) > 1e-3 || Math.abs(g.position.z - s.z) > 1e-3) wake();
+    g.position.x = s.x;
+    g.position.z = s.z;
     g.rotation.y += diff * Math.min(1, dt * 12);
     const sit = s.seated ?? seated;
     t.current += dt * (s.moving ? 10 : 0);

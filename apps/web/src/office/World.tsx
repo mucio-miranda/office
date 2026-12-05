@@ -19,6 +19,7 @@ import { FurnitureMesh } from './Furniture';
 import { LiveScreens } from './LiveScreens';
 import { ClientArchive, cabinets, openArchive } from './Archive';
 import { MoodboardWall } from './MoodboardWall';
+import { IDLE_FPS, dirtyShadows, isHot, shadows, wake } from './frames';
 
 const MAQUETE_WALL: Record<string, string> = { branca: '#f3f3f1', preta: '#1f2023', concreto: '#a3a29d', madeira: '#99693f', vidro: '#bfe6f5', 'vidro-fume': '#39444c' };
 import { agentDeskItemFor, agentDir, agentOverridden, agentSeat, buildingRect, deskDir, deskItemFor, fixoItemFor, isFixedAgent, roleOf, workerSpot, wallRuns, FURNITURE, HUMAN_DESKS, distToFurniture, ROOMS, SPAWN, WALL_H, blocked, deskSeat, findPath, freeSpotNear, roomAt, step, tileAt, type Furniture, type HumanDesk } from './layout';
@@ -410,6 +411,11 @@ function Player({ onNearby, p, active }: { onNearby: (n: Nearby | null) => void;
       ortho.updateProjectionMatrix();
     }
     cam.realZoom = ortho.zoom;
+    // câmera ainda chegando ao destino (seguir, arrastar, girar, subir, zoom): ritmo cheio até parar
+    const gx = cam.follow ? player.x : cam.tx, gz = cam.follow ? player.z : cam.tz;
+    if (moving || Math.abs(camTarget.current.x - gx) > 0.005 || Math.abs(camTarget.current.z - gz) > 0.005
+      || (!viewRot.dragging && Math.abs(viewRot.target - cam.angle) > 1e-3) || Math.abs(viewRot.elevTarget - viewRot.elev) > 1e-3
+      || Math.abs(ortho.zoom - cam.zoom) > 0.01) wake();
   });
 
   return <Avatar anchorId={`user:${user.id}`} color={user.color} look={user.look} p={p} ring={p.screen} getState={() => player} />;
@@ -637,6 +643,7 @@ function Beacon({ p }: { p: ScenePalette }) {
     if (!m) return;
     m.visible = beacon.on;
     if (!beacon.on) return;
+    wake();
     const t = (clock.elapsedTime % 1.6) / 1.6;
     m.position.set(beacon.x, 0.02, beacon.z);
     m.scale.setScalar(0.6 + t * 1.6);
@@ -700,6 +707,52 @@ function Floor({ p }: { p: ScenePalette }) {
       })}
     </group>
   );
+}
+
+/**
+ * Quem decide quando o mapa desenha (ver frames.ts). Com o mapa à vista: ritmo cheio enquanto algo se mexe,
+ * IDLE_FPS parado. Com uma página por cima: só quando a cena muda (como antes).
+ * A sombra também deixa de ser refeita a cada quadro: no pixel nada que anda projeta sombra, então ela só
+ * é refeita quando a decoração muda, no Decorar e uma vez por segundo (móveis que chegam pelos dados).
+ */
+function FrameGovernor({ active, pixel }: { active: boolean; pixel: boolean }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    if (!active) return;
+    const onCanvas = (e: Event) => (e.target as HTMLElement)?.tagName === 'CANVAS';
+    const editing = () => { const el = document.activeElement as HTMLElement | null; return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable); };
+    const ptr = (e: Event) => { if (onCanvas(e) || useDecor.getState().editing) wake(1200); };
+    const key = () => { if (!editing()) wake(1200); };
+    const evs: [string, (e: Event) => void][] = [['pointermove', ptr], ['pointerdown', ptr], ['pointerup', () => wake(600)], ['wheel', ptr], ['keydown', key], ['keyup', key]];
+    for (const [n, f] of evs) addEventListener(n, f, { passive: true });
+    let raf = 0, last = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (pad.lx || pad.ly || pad.rx || pad.ry || pad.lt || pad.rt || pad.lbSince || pad.rbSince) wake(600);
+      if (isHot(t) || t - last >= 1000 / IDLE_FPS - 2) { last = t; invalidate(); }
+    };
+    wake(1500);
+    raf = requestAnimationFrame(loop);
+    return () => { cancelAnimationFrame(raf); for (const [n, f] of evs) removeEventListener(n, f); };
+  }, [active, invalidate]);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    shadows.dirty = true;
+    const off = useDecor.subscribe((s, prev) => { if (s.items !== prev.items) dirtyShadows(); });
+    return () => { off(); gl.shadowMap.autoUpdate = true; };
+  }, [gl]);
+  const lastShadow = useRef(0);
+  useFrame(() => {
+    const now = performance.now();
+    // na maquete os bonecos projetam sombra: refaz sempre
+    if (!pixel || shadows.dirty || useDecor.getState().editing || now - lastShadow.current > 1000) {
+      gl.shadowMap.needsUpdate = true;
+      shadows.dirty = false;
+      lastShadow.current = now;
+    }
+  });
+  return null;
 }
 
 /** Mundo 3D. Com `active=false` (uma página aberta por cima) o render só acontece sob demanda. */
@@ -855,7 +908,8 @@ export function World({ onNearby, active }: { onNearby: (n: Nearby | null) => vo
   return (
     // Pixel: a cena sai em resolução menor e o CSS amplia sem suavizar (image-rendering: pixelated)
     <Canvas key={`${pixel ? 'pixel' : 'maquete'}:${mapRev}`} flat shadows={pixel ? 'basic' : 'soft'} dpr={pixel ? window.devicePixelRatio / PIXEL_SIZE : [1, 2]}
-      gl={{ antialias: !pixel }} className={`world ${pixel ? 'pixel' : ''}`} frameloop={active ? 'always' : 'demand'}>
+      gl={{ antialias: !pixel }} className={`world ${pixel ? 'pixel' : ''}`} frameloop="demand">
+      <FrameGovernor active={active} pixel={pixel} />
       <color attach="background" args={[pixel ? px.void : p.background]} />
       <OrthographicCamera makeDefault zoom={cam.zoom} near={-100} far={200} position={[30, 34, 30]} />
       {pixel ? (

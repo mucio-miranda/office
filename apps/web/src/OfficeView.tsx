@@ -535,7 +535,15 @@ function MiniMap({ floating = false, onClose }: { floating?: boolean; onClose?: 
   const [, force] = useState(0);
   const members = useStore((s) => s.members);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('office.mmCollapsed') === '1'; } catch { return false; } });
-  useEffect(() => { const id = setInterval(() => force((x) => x + 1), 200); return () => clearInterval(id); }, []);
+  // redesenha só quando você ou a câmera saíram do lugar (antes eram 5 redesenhos por segundo sempre)
+  useEffect(() => {
+    let sig = '';
+    const id = setInterval(() => {
+      const next = `${player.x.toFixed(1)}:${player.z.toFixed(1)}:${cam.follow}:${cam.cx.toFixed(1)}:${cam.cz.toFixed(1)}`;
+      if (next !== sig) { sig = next; force((x) => x + 1); }
+    }, 200);
+    return () => clearInterval(id);
+  }, []);
   const toggle = () => setCollapsed((c) => { try { localStorage.setItem('office.mmCollapsed', c ? '0' : '1'); } catch { /* ok */ } return !c; });
   useStore((s) => s.mapRev);
   const W = BOUNDS.x1 - BOUNDS.x0, H = BOUNDS.z1 - BOUNDS.z0;
