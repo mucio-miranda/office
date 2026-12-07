@@ -36,6 +36,13 @@
 - **Pedido com várias peças independentes** (vários vídeos, vários carrosséis): faça, confira e entregue **uma por vez**, fechando
   cada entrega com o resumo e dizendo qual é a próxima. Correção de uma peça entregue mexe só nela. Não deixe processos em segundo plano
   acordando a conversa à toa: um monitor por render, encerrado quando ele termina.
+- **Vídeo é com qualquer sessão** (não há editor fixo). Vários vídeos do mesmo pedido podem andar em paralelo, cada um num
+  subagente, e a entrega e a conferência seguem uma por vez. Vídeo de motion (vinheta, título animado, legenda animada,
+  explicativo) se faz no **HyperFrames** (skill `hyperframes`): o projeto fica na pasta do trabalho do cliente
+  (`TRABALHOS\<data> <nome>\saida\<projeto>\`, com o `hyperframes.json`), nunca no TMP, para aparecer no Estúdio de vídeo do
+  Office, onde a pessoa abre e ajusta no editor. Para mostrar a prévia, rode `npx hyperframes preview <pasta> --background
+  --no-open` e diga que o projeto está no Estúdio de vídeo. Telemetria desligada (`npx hyperframes telemetry disable`), render
+  sempre local; nunca use o Share, o "Make editing easier" nem outro serviço do HeyGen com material de cliente.
 - **Memória do cliente** (`CLAUDE.md` na pasta do cliente, lida sozinha em toda conversa ali): o cliente pode ter várias
   sessões abertas ao mesmo tempo, e uma não vê a conversa da outra; só a memória passa de uma para outra. Por isso, quando a
   pessoa corrigir algo que vale além desta peça (gosto do cliente, regra de marca, "nunca faça X", onde fica tal arquivo),

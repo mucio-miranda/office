@@ -474,6 +474,15 @@ input.inline { width: 120px; height: 28px; }
 .tl-item small { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-foreground); }
 .tl-item.active { background: var(--accent); }
 .studio-empty { display: grid; place-items: center; text-align: center; padding: 40px; color: var(--muted-foreground); }
+/* projetos de vídeo (HyperFrames) */
+.motion-home { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; overflow: auto; min-width: 0; }
+.motion-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.motion-card { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left; border-radius: calc(var(--radius) + 2px); }
+.motion-card b { font-size: 14px; overflow-wrap: anywhere; }
+.motion-card small { color: var(--muted-foreground); font-size: 12px; }
+.motion-card-top { font-size: 11px; display: flex; align-items: center; gap: 6px; }
+.motion-editor { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; min-width: 0; min-height: 0; height: 100%; }
+.motion-frame { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); }
 .editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 20px; overflow: auto; }
 .editor-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .title-input { font-weight: 600; width: 240px; }

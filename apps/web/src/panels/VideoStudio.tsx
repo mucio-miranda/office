@@ -7,6 +7,7 @@ import { desktop } from '../lib/desktop';
 import { Captions, Clapperboard, FileJson, Film, Image, Music, Plus, Radio, Type, X, Zap } from 'lucide-react';
 import { LiveMirror } from './Tools';
 import { StudioWatch } from './StudioWatch';
+import { MotionEditor, MotionHome, MotionSideList, useMotion, type MotionProject } from './MotionStudio';
 
 /** Formatos de exportação da engine (mesmos ids de EXPORT_FORMATS). */
 const EXPORTS = [
@@ -35,10 +36,14 @@ export function VideoStudio() {
   const editing = jobs.filter((j) => (editors.has(j.agentId) || j.stage === 'video') && ['rodando', 'fila', 'aguardando'].includes(j.status));
   const [watchId, setWatchId] = useState<string | null>(null);
   const watchJob = jobs.find((j) => j.id === watchId);
-  const [openId, setOpenId] = useState<string | null>(timelines[0]?.id ?? null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // projetos de vídeo do HyperFrames: a tela inicial do estúdio ('home') ou um projeto aberto no editor
+  const motion = useMotion();
+  const [motionSel, setMotionSel] = useState<'home' | MotionProject | null>('home');
+  const openMotion = (m: 'home' | MotionProject | null) => { setMotionSel(m); if (m) { setOpenId(null); setLiveId(null); setWatchId(null); } };
   // a TV da ilha no mapa abre o estúdio já no app ao vivo (panelArg = live:<id>)
   const [liveId, setLiveId] = useState<string | null>(panelArg?.startsWith('live:') ? panelArg.slice(5) : null);
-  useEffect(() => { if (panelArg?.startsWith('live:')) setLiveId(panelArg.slice(5)); }, [panelArg]);
+  useEffect(() => { if (panelArg?.startsWith('live:')) { setLiveId(panelArg.slice(5)); setMotionSel(null); } }, [panelArg]);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const island = live.filter((s) => ISLAND_TOOLS.has(s.toolId) && s.status !== 'erro');
@@ -46,31 +51,34 @@ export function VideoStudio() {
   return (
     <div className="studio">
       <aside className="studio-list">
-        <button className="primary" onClick={() => setCreating(true)}><Plus size={14} /> Nova timeline</button>
-        <button className="ghost" onClick={() => setImporting(true)}><FileJson size={14} /> Importar timeline.json</button>
+        <MotionSideList motion={motion} active={motionSel === 'home' ? 'home' : motionSel?.key ?? null} onOpen={openMotion} onHome={() => openMotion('home')} />
         {editing.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Editando agora</div>}
         {editing.map((j) => (
-          <button key={j.id} className={`tl-item ${j.id === watchId ? 'active' : ''}`} onClick={() => { setWatchId(j.id); setLiveId(null); }}>
+          <button key={j.id} className={`tl-item ${j.id === watchId ? 'active' : ''}`} onClick={() => { setWatchId(j.id); setLiveId(null); setMotionSel(null); }}>
             <b className="row gap"><Radio size={13} /> {agents.find((a) => a.id === j.agentId)?.name}</b>
             <small className={j.status === 'rodando' ? 'st-rodando' : 'st-aguardando'}><span className="status-dot" />{clients.find((c) => c.id === j.clientId)?.name ?? 'tarefa avulsa'} · {j.status === 'rodando' ? 'ao vivo' : j.status === 'fila' ? 'na fila' : 'esperando resposta'}</small>
           </button>
         ))}
         {island.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Na ilha agora</div>}
         {island.map((s) => (
-          <button key={s.id} className={`tl-item ${s.id === liveId ? 'active' : ''}`} onClick={() => { setLiveId(s.id); setWatchId(null); }}>
+          <button key={s.id} className={`tl-item ${s.id === liveId ? 'active' : ''}`} onClick={() => { setLiveId(s.id); setWatchId(null); setMotionSel(null); }}>
             <b className="row gap"><Radio size={13} /> {s.toolName}</b>
             <small className={s.status === 'ativa' ? 'st-rodando' : 'st-aguardando'}><span className="status-dot" />{agents.find((a) => a.id === s.agentId)?.name} · {s.status === 'ativa' ? 'editando ao vivo' : s.status === 'abrindo' ? 'abrindo' : 'esperando revisão'}</small>
           </button>
         ))}
         <div className="section-label" style={{ marginTop: 12 }}>Timelines</div>
+        <button className="ghost" onClick={() => setCreating(true)}><Plus size={14} /> Nova timeline</button>
+        <button className="ghost" onClick={() => setImporting(true)}><FileJson size={14} /> Importar timeline.json</button>
         {timelines.map((t) => (
-          <button key={t.id} className={`tl-item ${t.id === openId && !watching && !watchJob ? 'active' : ''}`} onClick={() => { setOpenId(t.id); setLiveId(null); setWatchId(null); }}>
+          <button key={t.id} className={`tl-item ${t.id === openId && !watching && !watchJob && !motionSel ? 'active' : ''}`} onClick={() => { setOpenId(t.id); setLiveId(null); setWatchId(null); setMotionSel(null); }}>
             <b>{t.name}</b>
             <small className={`st-${t.renderStatus === 'concluido' ? 'concluido' : t.renderStatus === 'rodando' ? 'rodando' : t.renderStatus === 'erro' ? 'erro' : 'livre'}`}><span className="status-dot" />{t.renderStatus === 'concluido' ? 'renderizado' : t.renderStatus === 'rodando' ? 'renderizando' : t.renderStatus === 'erro' ? 'erro' : 'rascunho'}</small>
           </button>
         ))}
       </aside>
-      {watchJob ? <div className="studio-live"><StudioWatch key={watchJob.id} job={watchJob} /></div>
+      {motionSel === 'home' ? <MotionHome motion={motion} onOpen={openMotion} />
+        : motionSel ? <MotionEditor key={motionSel.key} p={motionSel} onBack={() => openMotion('home')} onStopped={() => { openMotion('home'); motion.reload(); }} />
+        : watchJob ? <div className="studio-live"><StudioWatch key={watchJob.id} job={watchJob} /></div>
         : watching ? <div className="studio-live"><LiveMirror s={watching} big /></div>
         : openId ? <Editor key={openId} id={openId} /> : <div className="studio-empty"><div className="stack" style={{ alignItems: 'center' }}><Clapperboard size={28} /><span>Crie uma timeline ou importe o <code>timeline.json</code> que {agents.find((a) => a.slug === 'editor-de-video')?.name ?? 'o editor de vídeo'} deixou na pasta do cliente.</span></div></div>}
       {creating && (
@@ -78,6 +86,7 @@ export function VideoStudio() {
           onPick={async (dir, name) => {
             const row = await api(`/api/offices/${office!.id}/timelines`, { body: { name: name || 'nova edição', baseDir: dir, json: { name, width: 1080, height: 1920, fps: 30, video: [] } } });
             setCreating(false);
+            setMotionSel(null);
             setOpenId(row.id);
           }} />
       )}
@@ -86,6 +95,7 @@ export function VideoStudio() {
           onPick={async (file) => {
             const row = await api(`/api/offices/${office!.id}/timelines/import`, { body: { path: file } });
             setImporting(false);
+            setMotionSel(null);
             setOpenId(row.id);
           }} />
       )}

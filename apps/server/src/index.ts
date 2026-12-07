@@ -12,12 +12,29 @@ import { migrateWorkers } from './agents/workers.ts';
 import { dailyTick } from './agents/daily.ts';
 import { publishReminders } from './agents/pipeline.ts';
 import { closeAllLive } from './agents/live.ts';
-import { guardHost, purgeSessions } from './auth.ts';
+import { cookieToken, guardHost, isLocal, membership, purgeSessions, userFromToken } from './auth.ts';
+import { previewFor, previewOffice, proxy } from './motion/hyperframes.ts';
 import { scheduleBackups } from './backup.ts';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'warn' }, bodyLimit: 10 * 1024 * 1024 });
 
 app.addHook('onRequest', guardHost);
+// editor do HyperFrames dentro do Estúdio: o pedido que vem de dentro dele vai para a prévia do projeto (motion/hyperframes.ts)
+app.addHook('onRequest', async (req, reply) => {
+  const t = previewFor(req);
+  if (!t) return;
+  const user = userFromToken(cookieToken(req));
+  if (user) {
+    const officeId = previewOffice(t.p.key);
+    if (officeId && !membership(officeId, user.id)) return reply.code(403).send({ error: 'Você não faz parte deste escritório.' });
+  } else if (!isLocal(req)) {
+    // o editor deles omite o cookie quando o endereço é localhost; daí só passa quem está neste computador (fora do
+    // túnel), que já alcança a prévia direto em 127.0.0.1. Pela rede e pelo túnel o cookie vai e é conferido acima.
+    return reply.code(401).send({ error: 'Faça login de novo.' });
+  }
+  proxy(req, reply, t);
+  return reply;
+});
 await app.register(websocket);
 // o app de desktop usa isto para saber se já existe um Office nesta porta
 app.get('/api/health', async () => ({ office: true, version: config.version }));

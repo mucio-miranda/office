@@ -1,6 +1,7 @@
 import { codexExecutable } from '../agents/codex.ts';
 import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
+import { registerMotion } from './motion.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
@@ -392,6 +393,7 @@ export async function api(app: FastifyInstance) {
   app.register(async (r) => {
     r.addHook('preHandler', requireUser);
     registerCodex(r);
+    registerMotion(r);
     registerCerebro(r);
 
     r.get('/api/me', async (req, reply) => {

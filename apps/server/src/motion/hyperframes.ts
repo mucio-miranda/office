@@ -1,0 +1,263 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync } from 'node:fs';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import http from 'node:http';
+import { createServer } from 'node:net';
+import path from 'node:path';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Client, Office } from '@office/shared';
+import { toolsDir } from '../agents/tools.ts';
+import { clientDir } from '../clients/folder.ts';
+import { clientPaths, layoutMap } from '../clients/layout.ts';
+
+/**
+ * Estúdio de motion: projetos do HyperFrames (vídeo feito de HTML) nas pastas de trabalho dos clientes.
+ *
+ * - Qualquer sessão edita (sem funcionário fixo de vídeo) e várias ao mesmo tempo. O projeto mora na pasta do trabalho
+ *   (`ARQUIVOS – CLIENTE\TRABALHOS\<data> <nome>\...`) e se reconhece pelo `hyperframes.json`.
+ * - A prévia do HyperFrames (o editor deles) roda neste computador, em 127.0.0.1, e recusa ser mostrada dentro de
+ *   outro site. O Office a serve pelo próprio endereço (`/hf/<chave>/`): assim ela abre dentro do Estúdio e também para
+ *   quem entra pela rede ou pelo túnel. A prévia chama tudo com caminho absoluto (`/api/...`, `/assets/...`), então os
+ *   pedidos que vêm de dentro dela são reconhecidos pela página que os fez (Referer) ou, sem ela, pela marca `hf_key`
+ *   do último projeto aberto, e repassados ao projeto certo.
+ * - Telemetria desligada na instalação. Nada de nuvem do HeyGen: exportar é local, pelo botão Export do próprio editor.
+ */
+export const HF_VERSION = '0.10.15';
+const HF_DIR = path.join(toolsDir, 'hyperframes');
+const CLI = path.join(HF_DIR, 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs');
+const PORTS = [4760, 4799] as const;
+
+export const hfInstalled = () => existsSync(CLI);
+
+interface CliResult { ok: boolean; result?: any; error?: { message?: string } }
+
+function run(args: string[], timeoutMs = 120_000): Promise<{ code: number | null; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, ...args], {
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HYPERFRAMES_SKIP_SKILLS: '1', CI: '1' },
+    });
+    let out = '', err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    const t = setTimeout(() => child.kill(), timeoutMs);
+    child.on('close', (code) => { clearTimeout(t); resolve({ code, out, err }); });
+    child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: String(e) }); });
+  });
+}
+
+/** Última linha JSON da saída (o CLI pode escrever avisos antes). */
+function lastJson(out: string): CliResult | null {
+  for (const line of out.trim().split(/\r?\n/).reverse()) {
+    const l = line.trim();
+    if (!l.startsWith('{')) continue;
+    try { return JSON.parse(l); } catch { /* segue */ }
+  }
+  return null;
+}
+
+let installing: Promise<void> | null = null;
+/** Instala a versão fixada na pasta de ferramentas do Office e desliga a telemetria. Precisa do npm no computador. */
+export function installHf() {
+  installing ??= (async () => {
+    mkdirSync(HF_DIR, { recursive: true });
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    await new Promise<void>((resolve, reject) => {
+      // argumentos fixos (sem nada vindo do usuário): o shell só existe porque o npm no Windows é um .cmd
+      const child = spawn(npm, ['install', `hyperframes@${HF_VERSION}`, '--prefix', `"${HF_DIR}"`, '--no-audit', '--no-fund', '--loglevel=error'],
+        { windowsHide: true, shell: process.platform === 'win32' });
+      let err = '';
+      child.stderr?.on('data', (d) => { err += d; });
+      child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').pop() || `npm saiu com ${code}`))));
+      child.on('error', () => reject(new Error('npm não encontrado. Instale o Node.js (nodejs.org) neste computador e tente de novo.')));
+    });
+    await run(['telemetry', 'disable'], 60_000);
+  })().finally(() => { installing = null; });
+  return installing;
+}
+
+// ---------------------------------------------------------------- projetos
+
+export interface MotionProject {
+  key: string; name: string; dir: string; clientId: string | null; clientName: string | null;
+  mtime: number; live: boolean; port: number | null;
+}
+
+export const keyOf = (dir: string) => createHash('sha1').update(path.resolve(dir).toLowerCase()).digest('hex').slice(0, 12);
+
+const SKIP = /^(node_modules|assets|compositions|renders|\.git|\.hyperframes|_trabalho|BRUTOS|entrada)$/i;
+
+/** Procura `hyperframes.json` até 3 níveis dentro de TRABALHOS (data do trabalho > saida > projeto). */
+async function scan(dir: string, depth: number, found: { dir: string; mtime: number }[]) {
+  let entries;
+  try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+  if (entries.some((e) => e.isFile() && e.name === 'hyperframes.json')) {
+    try { found.push({ dir, mtime: (await stat(path.join(dir, 'index.html'))).mtimeMs }); } catch { found.push({ dir, mtime: 0 }); }
+    return;
+  }
+  if (depth <= 0) return;
+  await Promise.all(entries.filter((e) => e.isDirectory() && !SKIP.test(e.name) && !e.name.startsWith('.')).map((e) => scan(path.join(dir, e.name), depth - 1, found)));
+}
+
+const cache = new Map<string, { at: number; list: Omit<MotionProject, 'live' | 'port'>[] }>();
+
+/** Projetos de todos os clientes ativos, do mais recente para o mais antigo. Cache de 1 min (o Drive é lento). */
+export async function findProjects(office: Office, clients: Client[], fresh = false) {
+  const c = cache.get(office.id);
+  if (!fresh && c && Date.now() - c.at < 60_000) return c.list;
+  const map = layoutMap(office.rootPath);
+  const list: Omit<MotionProject, 'live' | 'port'>[] = [];
+  await Promise.all(clients.filter((cl) => cl.status === 'ativo').map(async (cl) => {
+    const dir = clientDir(office, cl);
+    if (!dir || !existsSync(dir)) return;
+    const trab = clientPaths(dir, map).abs('trabalhos');
+    const found: { dir: string; mtime: number }[] = [];
+    await scan(trab, 3, found);
+    for (const f of found) list.push({ key: keyOf(f.dir), name: path.basename(f.dir), dir: f.dir, clientId: cl.id, clientName: cl.name, mtime: f.mtime });
+  }));
+  list.sort((a, b) => b.mtime - a.mtime);
+  cache.set(office.id, { at: Date.now(), list });
+  return list;
+}
+
+// ---------------------------------------------------------------- prévias
+
+interface Preview { key: string; dir: string; name: string; port: number; officeId: string | null }
+/** Prévias conhecidas (abertas pelo Office ou por uma sessão), por chave e pelo nome do projeto na API deles. */
+const previews = new Map<string, Preview>();
+const byName = new Map<string, string>();
+
+function remember(p: Preview) {
+  previews.set(p.key, p);
+  byName.set(p.name, p.key);
+}
+
+/**
+ * Prévias rodando neste computador, inclusive as que uma sessão abriu sozinha pelo `npx hyperframes preview`.
+ * Lê o registro que o próprio HyperFrames mantém (`%LOCALAPPDATA%\hyperframes\previews\*.json`) e confere se o processo
+ * ainda existe: chamar o `preview --list` custava 1,3 s a cada atualização da tela.
+ */
+const REGISTRY = path.join(process.env.LOCALAPPDATA ?? path.join(homedir(), '.cache'), 'hyperframes', 'previews');
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+
+export async function livePreviews(): Promise<Preview[]> {
+  let files: string[];
+  try { files = (await readdir(REGISTRY)).filter((f) => f.endsWith('.json')); } catch { return []; }
+  const out: Preview[] = [];
+  for (const f of files) {
+    try {
+      const r = JSON.parse(await readFile(path.join(REGISTRY, f), 'utf8')) as { pid?: number; port?: number; projectDir?: string };
+      if (!r.pid || !r.port || !r.projectDir || !alive(r.pid)) continue;
+      const key = keyOf(r.projectDir);
+      const p: Preview = { key, dir: r.projectDir, name: path.basename(r.projectDir), port: r.port, officeId: previews.get(key)?.officeId ?? null };
+      remember(p);
+      out.push(p);
+    } catch { /* arquivo pela metade: a próxima leitura pega */ }
+  }
+  return out;
+}
+
+const free = (port: number) => new Promise<boolean>((resolve) => {
+  const s = createServer().once('error', () => resolve(false)).once('listening', () => s.close(() => resolve(true)));
+  s.listen(port, '127.0.0.1');
+});
+
+/** Liga (ou reaproveita) a prévia de um projeto e devolve o caminho do editor dentro do Office. */
+export async function openPreview(dir: string, officeId: string) {
+  if (!hfInstalled()) throw new Error('O HyperFrames ainda não está instalado.');
+  const key = keyOf(dir);
+  const live = (await livePreviews()).find((p) => p.key === key);
+  if (live) { remember({ ...live, officeId }); return editorPath(live); }
+  let port = 0;
+  for (let p = PORTS[0]; p <= PORTS[1] && !port; p++) if (await free(p)) port = p;
+  if (!port) throw new Error('Muitas prévias abertas. Feche alguma e tente de novo.');
+  const r = lastJson((await run(['preview', dir, '--background', '--no-open', '--port', String(port), '--json'], 180_000)).out);
+  if (!r?.ok || !r.result?.port) throw new Error(r?.error?.message ?? 'A prévia não abriu. Veja se a pasta é um projeto do HyperFrames.');
+  const p: Preview = { key, dir, name: r.result.projectName, port: r.result.port, officeId };
+  remember(p);
+  return editorPath(p);
+}
+
+export async function stopPreview(dir: string) {
+  if (!hfInstalled()) return;
+  await run(['preview', dir, '--stop', '--json'], 60_000);
+  const key = keyOf(dir);
+  const p = previews.get(key);
+  previews.delete(key);
+  if (p && byName.get(p.name) === key) byName.delete(p.name);
+}
+
+const editorPath = (p: Preview) => ({ key: p.key, url: `/hf/${p.key}/#project/${encodeURIComponent(p.name)}` });
+
+// ---------------------------------------------------------------- intermediário
+
+/** Arquivo já repassado -> chave (um script da prévia importa outro, e o Referer passa a ser o script). */
+const servedBy = new Map<string, string>();
+
+/** De qual prévia é este pedido? `null` = é do próprio Office. */
+export function previewFor(req: FastifyRequest): { p: Preview; path: string } | null {
+  const url = req.url;
+  const direct = url.match(/^\/hf\/([0-9a-f]{12})(\/.*)?$/);
+  if (direct) {
+    const p = previews.get(direct[1]);
+    return p ? { p, path: direct[2] || '/' } : null;
+  }
+  let key: string | undefined;
+  const ref = req.headers.referer;
+  if (ref) {
+    let refPath = '';
+    try { refPath = new URL(ref).pathname; } catch { /* sem página de origem */ }
+    const viaPage = refPath.match(/^\/hf\/([0-9a-f]{12})\//)?.[1] ?? servedBy.get(refPath);
+    const viaDoc = refPath.match(/^\/api\/projects\/([^/]+)\//)?.[1];
+    key = viaPage ?? (viaDoc ? byName.get(decodeURIComponent(viaDoc)) : undefined);
+  }
+  // O editor troca o endereço da própria página e alguns pedidos saem sem dizer de onde vieram. Para as rotas da API
+  // deles (nenhuma existe no Office), vale o último projeto aberto neste navegador, marcado ao servir /hf/<chave>/.
+  if (!key && STUDIO_API.test(url)) key = req.headers.cookie?.match(/(?:^|;\s*)hf_key=([0-9a-f]{12})/)?.[1];
+  const p = key ? previews.get(key) : undefined;
+  return p ? { p, path: url } : null;
+}
+
+const STUDIO_API = /^\/api\/(projects|environment|events|fonts|open|open-in-desktop|registry|share|assets|media|render)(\/|\?|$)/;
+
+/** Repassa o pedido para a prévia (antes de o Fastify ler o corpo) e tira os cabeçalhos que proíbem mostrar dentro do Office. */
+export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Preview; path: string }) {
+  const { p } = target;
+  // guarda o caminho como o navegador o vê (o Referer do próximo pedido); nunca a raiz, que é a página do Office
+  const seen = req.url.split('?')[0];
+  if (seen !== '/') servedBy.set(seen, p.key);
+  if (servedBy.size > 5000) servedBy.clear();
+  const direct = req.url.startsWith(`/hf/${p.key}`);
+  const origin = `http://127.0.0.1:${p.port}`;
+  const headers = { ...req.headers, host: `127.0.0.1:${p.port}` } as Record<string, any>;
+  if (headers.origin) headers.origin = origin;
+  if (headers.referer) headers.referer = `${origin}/`;
+  delete headers.cookie; // a sessão do Office não vai para a prévia
+  reply.hijack();
+  const up = http.request({ host: '127.0.0.1', port: p.port, path: target.path, method: req.method, headers }, (r) => {
+    const h = { ...r.headers };
+    delete h['x-frame-options'];
+    delete h['content-security-policy'];
+    // o editor manda estatística de uso para fora (PostHog) mesmo com a telemetria do CLI desligada: só conversa com o Office
+    h['content-security-policy'] = "connect-src 'self' blob: data:";
+    if (direct) {
+      const prev = h['set-cookie'] ?? [];
+      h['set-cookie'] = [...(Array.isArray(prev) ? prev : [prev]), `hf_key=${p.key}; Path=/; HttpOnly; SameSite=Strict`];
+    }
+    reply.raw.writeHead(r.statusCode ?? 502, h);
+    r.pipe(reply.raw);
+  });
+  up.on('error', () => {
+    if (reply.raw.writableEnded) return;
+    if (!reply.raw.headersSent) reply.raw.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+    reply.raw.end('A prévia deste projeto fechou. Abra o projeto de novo pelo Estúdio.');
+  });
+  req.raw.pipe(up);
+  // quem pediu desistiu (aba fechada, eventos ao vivo encerrados): solta a conexão com a prévia.
+  // O 'close' do pedido não serve: num GET ele dispara assim que a entrada termina, antes da resposta.
+  reply.raw.on('close', () => { if (!reply.raw.writableFinished) up.destroy(); });
+}
+
+export const previewOffice = (key: string) => previews.get(key)?.officeId ?? null;

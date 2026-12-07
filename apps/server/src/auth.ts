@@ -195,7 +195,7 @@ export function sessionCookie(token: string, secure = false) {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict;${secure ? ' Secure;' : ''} Max-Age=${60 * 60 * 24 * SESSION_DAYS}`;
 }
 
-function cookieToken(req: FastifyRequest) {
+export function cookieToken(req: FastifyRequest) {
   const m = req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`));
   return m?.[1];
 }
