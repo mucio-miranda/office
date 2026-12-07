@@ -16,7 +16,8 @@ import { openLiveForJob, releaseLiveForJob } from './live.ts';
 import { latestUsage, pct, recordUsage } from './usage.ts';
 import { MAX_LIMIT_RETRIES, clockText, hitFiveHourLimit, retryAt } from './limit.ts';
 import { onJobCheckpoint, onJobFinished } from './pipeline.ts';
-import { availableDirs, deniedTools, mentionedDirs } from './permissions.ts';
+import { availableDirs, deniedTools, mentionedDirs, recordWorkerSkills, takeSkillsUnlock } from './permissions.ts';
+import { startHistory } from './skillsRepo.ts';
 import { anexosDir, isOwner } from './attachments.ts';
 import { pickRunnable, queueRank, turnCost, waitReason, type QueueEntry } from './queue.ts';
 import { ensureTitular, syncWorker } from './workers.ts';
@@ -256,17 +257,19 @@ export function replyToJob(jobId: string, text: string, display?: string, by?: s
  * pessoa: na fila, junta com o que espera; trabalhando, entra quando ele terminar a parte atual; esperando você, vai junto
  * com a sua resposta; parado, a conversa continua com ela.
  */
-export function deliverToJob(jobId: string, text: string, display: string, _by?: string) {
+export function deliverToJob(jobId: string, text: string, display: string, _by?: string, opts: { freshTurn?: boolean } = {}) {
   const job = one<AgentJob>('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) return;
   addMessage(jobId, job.officeId, 'sistema', display);
   const waiting = queue.find((q) => q.jobId === jobId);
   if (waiting) { waiting.input += `\n\n${text}`; return; }
   if (running.has(jobId)) {
-    if (!injectLive(jobId, text)) followups.set(jobId, followups.has(jobId) ? `${followups.get(jobId)}\n\n${text}` : text);
+    // freshTurn: a novidade muda o que a próxima parte pode fazer (skills liberadas), então nunca entra na parte que já roda
+    if (opts.freshTurn || !injectLive(jobId, text)) followups.set(jobId, followups.has(jobId) ? `${followups.get(jobId)}\n\n${text}` : text);
     return;
   }
-  if (job.status === 'aguardando') { notes.set(jobId, notes.has(jobId) ? `${notes.get(jobId)}\n\n${text}` : text); return; }
+  if (job.status === 'aguardando' && !opts.freshTurn) { notes.set(jobId, notes.has(jobId) ? `${notes.get(jobId)}\n\n${text}` : text); return; }
+  if (opts.freshTurn) { const n = notes.get(jobId); notes.delete(jobId); if (n) text = `${n}\n\n${text}`; }
   setJob(jobId, { status: 'fila' });
   queue.push({ jobId, input: text, resume: !!job.sessionId });
   pump();
@@ -430,6 +433,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
     mcp.hints.push('- **Office** (servidor MCP `office`): o calendário de conteúdo do cliente. Use `calendario_listar` antes de planejar ou produzir. Quando o calendário do mês for definido, registre cada post com `calendario_salvar` (data, formato, tema, número). Durante a produção, mova cada peça de etapa: referencia > composicao > tunning > conferencia > aprovado > drive > postado, com os caminhos das peças finais em `files`. O tunning é parte do design: arte só passa de conferência com `tunning: "feito"`. Só uma pessoa dispensa o tunning, pela tela: se alguém pedir sem tunning, avise que precisa ser marcado no calendário.');
     mcp.hints.push('- **Arquivos do Drive** (`drive_caminho`, `copiar_para_local`, `copia_status`, `mover`): link do Drive que a pessoa mandar vira caminho no H: com `drive_caminho` (não procure pelo nome nem leia o banco do Drive por script). vídeo bruto e arquivo grande no Drive (H:) primeiro vão para o disco com `copiar_para_local`, na pasta TMP do trabalho; ler direto do H: com ffmpeg/whisper corta no meio. Mover ou renomear só com `mover` e só quando a pessoa pedir (comandos de mover são bloqueados; não peça para ela "liberar permissão", isso não existe aqui).');
     mcp.hints.push('- **Drive fora do H: e git** (`drive_copiar`, `drive_atalho`, `git_local`, `pedir_comando`): link só compartilhado com a conta (fora do Meu Drive) se copia para a pasta da agência com `drive_copiar` (Drive para Drive, sem baixar) ou ganha atalho com `drive_atalho`; não peça para a pessoa criar atalho nem use o Chrome para isso. Git em outra pasta: `git_local`. Enviar ao GitHub e criar repositório: `pedir_comando`.');
+    if (!isHelper) mcp.hints.push('- **Skills** (`pedir_skills`): para alterar ou criar uma skill (a pessoa pediu, ou confirmou que a correção vale para todos os clientes), peça com `pedir_skills` dizendo o que muda e pare com a linha de aprovação. As skills ficam travadas até o dono permitir; aí a próxima parte roda com elas liberadas.');
     if (!isHelper) mcp.hints.push('- **Ajudante** (`pedir_ajudante`): quando uma parte do trabalho pode andar em paralelo (ex.: tratar as fotos enquanto você monta os carrosséis), peça um ajudante com a tarefa e o motivo. Uma pessoa precisa aprovar; siga com o resto enquanto isso. O resultado dele chega nesta conversa.');
     if (usesChrome) mcp.hints.push('- **Navegador dividido**: o Chrome e a pasta Downloads servem a todos os clientes. Ao usar o Chrome você pega a vez dele sozinho (às vezes espera outro cliente terminar). Adiante antes o que não precisa do Chrome (base, composição, scripts); junte o uso do navegador (tunning, downloads) num trecho só e, quando os arquivos baixados já estiverem na pasta do trabalho, chame `navegador_liberar` para outro cliente usar.');
   }
@@ -444,12 +448,15 @@ async function start(jobId: string, typed: string, resume: boolean) {
   const system = systemPrompt(helper?.name ? { ...agent, name: helper.name } : agent, office, mcp.hints);
   writeFileSync(sysFile, system, 'utf8');
 
+  // skills liberadas por uma pessoa para esta parte (pedir_skills > Permitir): vale só para este processo
+  const skillsOpen = codex || reviewer || lean ? null : takeSkillsUnlock(jobId);
+  if (skillsOpen) { try { startHistory(office); } catch { /* sem git: a mudança fica sem registro e o aviso diz isso */ } }
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--append-system-prompt-file', sysFile,
     '--permission-mode', 'acceptEdits',
     '--allowedTools', ...(reviewer ? ['Read', 'Glob', 'Grep'] : agent.allowedTools), ...mcpIds.map((id) => `mcp__${id}`),
-    '--disallowedTools', ...deniedTools(office.rootPath),
+    '--disallowedTools', ...deniedTools(office.rootPath, !!skillsOpen),
   ];
   // o modelo da tarefa (o daily vai no Sonnet); senão o escolhido na conversa do cliente; senão o do escritório
   const model = job.model ?? client?.model ?? office.defaultModel ?? null;
@@ -611,8 +618,13 @@ async function start(jobId: string, typed: string, resume: boolean) {
     releaseRender(jobId);
     const skillsAfter = skillsBefore ? skillsFingerprint(office) : null;
     const touched = skillsBefore && skillsAfter ? changedSkillFiles(skillsBefore, skillsAfter) : [];
-    if (touched.length || (skillsBefore && skillsAfter && skillsBefore.split('\n')[0] !== skillsAfter.split('\n')[0])) {
-      const text = `As skills mudaram enquanto ${agent.name} trabalhava${touched.length ? `: ${touched.slice(0, 6).join(', ')}` : ' (commit novo)'}. Se não foi alguém no terminal, confira: pelo Office, skill só muda por Mesa > Aprendizados.`;
+    if (skillsOpen && touched.length) {
+      const text = recordWorkerSkills(office, agent.name, skillsOpen, touched);
+      addMessage(jobId, office.id, 'sistema', text);
+      broadcast(office.id, { t: 'notice', text, agentId: agent.id });
+      logActivity(office.id, `agent:${agent.slug}`, 'alterou skills com permissão', `${skillsOpen.byName}: ${touched.join(', ')}`.slice(0, 200));
+    } else if (touched.length || (skillsBefore && skillsAfter && skillsBefore.split('\n')[0] !== skillsAfter.split('\n')[0])) {
+      const text = `As skills mudaram enquanto ${agent.name} trabalhava${touched.length ? `: ${touched.slice(0, 6).join(', ')}` : ' (commit novo)'}. Se não foi alguém no terminal, confira: pelo Office, skill só muda com permissão na conversa ou por Mesa > Aprendizados.`;
       addMessage(jobId, office.id, 'sistema', text);
       broadcast(office.id, { t: 'notice', text, agentId: agent.id });
       logActivity(office.id, `agent:${agent.slug}`, 'skills mudaram durante a tarefa', touched.join(', ').slice(0, 200));

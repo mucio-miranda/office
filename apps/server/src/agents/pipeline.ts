@@ -125,7 +125,7 @@ ${missing.length ? `\n## Não encontrei na pasta do cliente\n${missing.map((m) =
 - Quando precisar de uma decisão (proposta, referência, amostra), pare com a linha \`${APPROVAL_MARKER}\` e cite os caminhos completos do que mostrar: as peças aparecem na mesa do diretor de arte.
 - Só envie ao Drive quando o diretor de arte pedir nesta conversa: copie sem sobrescrever e confira depois. Não publique em rede nenhuma.
 - Se o diretor de arte aprovar o resultado final nesta conversa ("aprovado", "pode entregar"), termine a resposta com a linha \`${APPROVED_MARKER}\`: a Mesa registra a aprovação e não pede de novo. Não use essa linha para aprovação de uma etapa do meio (referência, amostra).
-- Ao terminar, responda com um resumo curto e os caminhos completos das peças finais. Não altere as skills.`;
+- Ao terminar, responda com um resumo curto e os caminhos completos das peças finais. Não altere as skills sem permissão (pedir_skills).`;
 }
 
 function reviewPrompt(d: Demand, office: Office, client?: Client) {

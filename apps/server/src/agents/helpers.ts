@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { MAX_WORKERS, type AgentJob, type Client, type HelperRequest, type Worker } from '@office/shared';
 import { all, insert, logActivity, now, one, update } from '../db.ts';
 import { broadcast, invalidate } from '../realtime.ts';
-import { deliverToJob, enqueueJob } from './runtime.ts';
+import { authorName, deliverToJob, enqueueJob } from './runtime.ts';
+import { isOwner } from './attachments.ts';
+import { unlockSkills } from './permissions.ts';
 import { decideCommand } from './commands.ts';
 import { activeWorkers, archiveWorker, createWorker, titularOf } from './workers.ts';
 
@@ -35,10 +37,51 @@ export function requestHelper(job: AgentJob, task: string, reason: string) {
   return r;
 }
 
+/** Pedido para alterar ou criar skills: valem para todos os clientes, então só o dono permite, na conversa. */
+export function requestSkills(job: AgentJob, what: string, reason: string) {
+  if (!job.clientId || !job.workerId) throw new Error('Só o funcionário de um cliente pode pedir para mexer nas skills.');
+  const asker = one<Worker>('SELECT * FROM workers WHERE id = ?', job.workerId);
+  if (!asker || asker.archivedAt) throw new Error('Funcionário não encontrado.');
+  if (asker.role === 'ajudante') throw new Error('Ajudante não mexe nas skills: diga no resumo o que mudaria, para quem pediu.');
+  const task = what.trim().slice(0, 2000);
+  if (!task) throw new Error('Diga quais skills vai alterar ou criar e o que muda.');
+  if (one("SELECT id FROM helper_requests WHERE job_id = ? AND status = 'pendente' AND kind = 'skills'", job.id)) throw new Error('Já há um pedido para mexer nas skills esperando nesta conversa.');
+  const r: HelperRequest = {
+    id: uid(), officeId: job.officeId, clientId: job.clientId, workerId: asker.id, jobId: job.id,
+    task, reason: reason.trim().slice(0, 600), status: 'pendente', helperId: null, createdAt: now(), decidedBy: null, kind: 'skills',
+  };
+  insert('helper_requests', r as never);
+  invalidate(job.officeId, 'helpers');
+  const client = one<Client>('SELECT name FROM clients WHERE id = ?', job.clientId);
+  broadcast(job.officeId, { t: 'notice', text: `${asker.name} (${client?.name ?? 'cliente'}) pede para mexer nas skills: ${task.slice(0, 90)}` });
+  return r;
+}
+
+function decideSkills(r: HelperRequest, approve: boolean, by: string) {
+  if (!isOwner(r.officeId, by)) throw new Error('Só o dono do escritório libera as skills: elas valem para todos os clientes.');
+  update('helper_requests', r.id, { status: approve ? 'aprovado' : 'recusado', decidedBy: by });
+  invalidate(r.officeId, 'helpers');
+  const name = authorName(by) ?? 'o dono';
+  if (!approve) {
+    deliverToJob(r.jobId, `O pedido para mexer nas skills ("${r.task.slice(0, 120)}") não foi permitido. Não altere as skills; siga com o trabalho do cliente.`, 'Pedido para mexer nas skills recusado', by);
+    return null;
+  }
+  unlockSkills(r.jobId, { by, byName: name, reason: r.task.split('\n')[0].slice(0, 120) });
+  logActivity(r.officeId, by, 'liberou as skills', r.task.slice(0, 200));
+  deliverToJob(r.jobId, [
+    `[Aviso do Office] ${name} permitiu mexer nas skills nesta parte: "${r.task.slice(0, 300)}".`,
+    'Agora você pode editar e criar arquivos em `.claude/skills`. Antes, leia `.claude/skills/README.md` (onde salvar cada coisa, como testar) e faça só o que foi pedido.',
+    'Não faça commit nem push: ao terminar esta parte, o Office registra a mudança no histórico das skills e envia. No fim, diga em poucas linhas o que mudou, em quais arquivos.',
+    'A permissão vale só para esta parte. Para mexer de novo depois, peça outra vez com `pedir_skills`.',
+  ].join('\n'), `${name} permitiu mexer nas skills`, by, { freshTurn: true });
+  return null;
+}
+
 export function decideHelper(officeId: string, id: string, approve: boolean, by: string) {
   const r = one<HelperRequest>('SELECT * FROM helper_requests WHERE id = ? AND office_id = ?', id, officeId);
   if (!r) throw new Error('Pedido não encontrado.');
   if (r.status !== 'pendente') throw new Error('Esse pedido já foi decidido.');
+  if (r.kind === 'skills') return decideSkills(r, approve, by);
   if (r.kind === 'comando') {
     // roda em segundo plano (um push pode levar minutos); a saída chega na conversa de quem pediu
     void decideCommand(r, approve, by).catch((e) => {

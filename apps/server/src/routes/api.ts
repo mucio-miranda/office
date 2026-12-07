@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { homedir, networkInterfaces, tmpdir } from 'node:os';
-import { POST_FORMATS, POST_STATUSES, MONTH_STEPS, CHECK_STATES, MONTH_STEP_LABEL,
+import { APPROVAL_MARKER, POST_FORMATS, POST_STATUSES, MONTH_STEPS, CHECK_STATES, MONTH_STEP_LABEL,
   BRIEFING_FIELDS, DEMAND_COLUMNS, MAX_CUSTOM_ROOMS, NETWORKS, annexRect, basePlanProblem, buildingOf, planProblem, roomRect, type BaseRoomRect, type Rect, PROCESSES, WALL_TYPES, processById, uid,
   type AgentJob, type AgentProfile, type Worker, type DirectMessage, type HelperRequest, type CalendarEvent, type Client, type CustomRoom, type Demand, type JobMessage, type Learning, type Member, type Office, type Transaction, type User,
 } from '@office/shared';
@@ -47,7 +47,7 @@ import { clientBase, deleteEntries, linkOf, listFolder, shortcuts } from '../cli
 import { agendaOf, conferencePrompt, schedule, type ScheduleInput } from '../agents/agenda.ts';
 import { localPaths, saveAttachment } from '../agents/attachments.ts';
 import type { Readable } from 'node:stream';
-import { decideHelper, requestHelper } from '../agents/helpers.ts';
+import { decideHelper, requestHelper, requestSkills } from '../agents/helpers.ts';
 import { driveFileId, driveFolderLink, driveIdFromLink, driveLink as driveFileLink, drivePathOf, inDrive } from '../clients/driveId.ts';
 import { installTool, listTools } from '../agents/tools.ts';
 import { closeLive, focusLive, getLive, listLive, watchFrame } from '../agents/live.ts';
@@ -265,6 +265,13 @@ export async function api(app: FastifyInstance) {
       try {
         const r = requestCommand(job, (req.body ?? {}) as never);
         return { ok: true, pedido: r.id, comando: r.task, texto: 'Pedido enviado. Uma pessoa precisa aprovar na tela; a saída do comando chega nesta conversa. Não tente rodar de outro jeito enquanto isso.' };
+      } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
+    }
+    if (tool === 'pedir_skills') {
+      const q = (req.body ?? {}) as { o_que?: string; motivo?: string };
+      try {
+        const r = requestSkills(job, String(q.o_que ?? ''), String(q.motivo ?? ''));
+        return { ok: true, pedido: r.id, texto: `Pedido enviado. O dono precisa permitir na conversa. Termine esta parte agora: diga em poucas linhas o que vai mudar e encerre com a linha ${APPROVAL_MARKER}. Quando ele permitir, você recebe o aviso e faz a mudança.` };
       } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
     }
     if (tool === 'pedir_ajudante') {

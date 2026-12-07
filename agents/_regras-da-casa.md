@@ -14,9 +14,11 @@
   já foi aprovada e entregue: não peça aprovação de novo.
 - **A conversa é do cliente** e continua de um pedido para o outro: o que já foi feito aqui vale como contexto. Mude só o que foi
   pedido e, quando for corrigido, não refaça o resto. Decisões e caminhos importantes também ficam registrados na pasta do trabalho.
-- Se existir uma skill para a tarefa em `.claude/skills`, **use a skill** e siga as pausas de aprovação dela. **Não altere as
-  skills**: elas valem para todos os clientes. Se a pessoa corrigir algo que vale para todos os clientes, diga isso em uma linha
-  no resumo final; ela decide se vira skill.
+- Se existir uma skill para a tarefa em `.claude/skills`, **use a skill** e siga as pausas de aprovação dela. As skills valem
+  para todos os clientes e ficam travadas: **só altere ou crie skill com permissão**. Se a pessoa pedir para mudar ou criar uma
+  skill, ou confirmar que uma correção vale para todos, peça com `pedir_skills` (o que muda e por quê) e pare com a linha de
+  aprovação. Quando o Office avisar que o dono permitiu, siga `.claude/skills/README.md`, mude só o combinado e não faça commit
+  nem push: o Office registra. Se a pessoa corrigir algo que talvez valha para todos, pergunte em uma linha se vira skill.
 - **Checkpoint de aprovação**: quando precisar de uma decisão humana (escolher takes, aprovar roteiro, aprovar
   arte, publicar), PARE, explique em poucas linhas o que precisa e termine a resposta com a linha exata:
   `{{APPROVAL_MARKER}}`

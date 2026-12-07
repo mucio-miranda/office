@@ -10,7 +10,7 @@ import { insideDir } from '../clients/folder.ts';
 import { commitAll, pushSkills, skillsState, startHistory } from './skillsRepo.ts';
 
 /**
- * O único caminho para mudar as skills a partir do Office: aprendizado aprovado > curador (só lê) propõe a troca
+ * Um dos caminhos para mudar as skills a partir do Office (o outro é pedir_skills, na conversa): aprendizado aprovado > curador (só lê) propõe a troca
  * exata > o dono vê o antes e depois e aplica > o Office grava e registra no git das skills. Os funcionários
  * nunca escrevem nas skills.
  */

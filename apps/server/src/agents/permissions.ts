@@ -1,5 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import type { Office } from '@office/shared';
+import { commitAll, pushSkills, skillsDirOf, skillsState } from './skillsRepo.ts';
 
 /** Nunca liberado, mesmo que um modelo de funcionário peça. */
 export const ALWAYS_DENIED = [
@@ -21,9 +23,42 @@ export function ruleRoot(dir: string) {
  * As skills ficam na raiz do escritório, que o funcionário precisa enxergar, e valem para todos os clientes na hora.
  * Ele lê e usa, mas não altera: o que aprendeu vai no resumo da tarefa, e quem decide é o diretor de arte.
  */
-export function deniedTools(rootPath: string) {
+export function deniedTools(rootPath: string, skillsOpen = false) {
+  if (skillsOpen) return [...ALWAYS_DENIED];
   const skills = `${ruleRoot(rootPath)}/.claude/skills/**`;
   return [...ALWAYS_DENIED, `Edit(${skills})`, `Write(${skills})`, `NotebookEdit(${skills})`];
+}
+
+/**
+ * Permissão explícita para mexer nas skills, como no terminal: o funcionário pede (`pedir_skills`), o dono permite na
+ * conversa e a próxima parte da tarefa roda com as skills liberadas. Vale para um processo só; o que mudar o Office
+ * registra no git das skills ao fim dele.
+ */
+export interface SkillsUnlock { by: string; byName: string; reason: string }
+const skillsUnlocks = new Map<string, SkillsUnlock>();
+export const unlockSkills = (jobId: string, u: SkillsUnlock) => { skillsUnlocks.set(jobId, u); };
+export function takeSkillsUnlock(jobId: string) {
+  const u = skillsUnlocks.get(jobId) ?? null;
+  skillsUnlocks.delete(jobId);
+  return u;
+}
+
+/** Grava no histórico das skills (e envia, com cópia remota) o que o funcionário mudou com permissão; devolve o aviso. */
+export function recordWorkerSkills(office: Pick<Office, 'rootPath'>, worker: string, u: SkillsUnlock, files: string[], git = { commitAll, pushSkills, skillsState }) {
+  const dir = skillsDirOf(office);
+  const rel = files.map((f) => f.replace(/^"(.*)"$/, '$1'));
+  let ref: string | null = null;
+  let note = '';
+  try {
+    ref = git.commitAll(dir, `Office: ${worker} (permitido por ${u.byName}) - ${u.reason}`.slice(0, 200), rel);
+  } catch (e) { note = ` Não consegui registrar no histórico: ${(e as Error).message.split('\n')[0].slice(0, 160)}.`; }
+  if (ref) {
+    if (git.skillsState(office).remote) {
+      try { git.pushSkills(office); note = ` Registrado no histórico das skills (${ref}) e enviado.`; }
+      catch { note = ` Registrado no histórico das skills (${ref}); o envio falhou e fica em Equipe > Skills > Enviar agora.`; }
+    } else note = ` Registrado no histórico das skills (${ref}).`;
+  }
+  return `${worker} alterou as skills com permissão de ${u.byName}: ${rel.slice(0, 8).join(', ')}${rel.length > 8 ? ` e mais ${rel.length - 8}` : ''}.${note}`;
 }
 
 /**

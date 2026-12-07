@@ -52,6 +52,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { tarefa: { type: 'string', description: 'o que o ajudante deve fazer, com as pastas e arquivos de entrada e onde salvar' }, motivo: { type: 'string', description: 'por que vale a pena em paralelo' } }, required: ['tarefa', 'motivo'] },
   },
   {
+    name: 'pedir_skills',
+    description: 'Pede permissão para alterar ou criar skills em .claude/skills (valem para todos os clientes). Use quando a pessoa pedir para mudar uma skill, criar uma nova, ou confirmar que uma correção vale para todos. O dono vê o pedido na conversa e permite; aí a próxima parte roda com as skills liberadas, e o Office registra a mudança no histórico. Depois de pedir, pare e espere: não tente alterar antes.',
+    inputSchema: { type: 'object', properties: { o_que: { type: 'string', description: 'quais skills (ou a skill nova) e o que muda, em poucas linhas' }, motivo: { type: 'string', description: 'por que, em uma linha' } }, required: ['o_que', 'motivo'] },
+  },
+  {
     name: 'pedir_comando',
     description: 'Pede para o Office rodar um comando que sai do computador e que você não pode rodar aqui: enviar ao GitHub (git_push) ou criar o repositório no GitHub (gh_repo_create, já ligando a pasta e enviando). Uma pessoa vê o comando exato na tela e aprova; a saída chega nesta conversa. Faça antes o git local (init, add, commit). Para gh_repo_create, pergunte antes à pessoa se o repositório é privado ou público.',
     inputSchema: { type: 'object', properties: { acao: { type: 'string', enum: ['git_push', 'gh_repo_create'] }, pasta: { type: 'string', description: 'caminho completo do repositório local' }, remoto: { type: 'string', description: 'git_push: remoto (padrão origin)' }, branch: { type: 'string', description: 'git_push: branch (padrão main)' }, nome: { type: 'string', description: 'gh_repo_create: dono/repositorio' }, visibilidade: { type: 'string', enum: ['privado', 'publico'], description: 'gh_repo_create: a pessoa decide' }, motivo: { type: 'string', description: 'por que, em uma linha' } }, required: ['acao', 'pasta', 'motivo'] },
