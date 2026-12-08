@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { addPreviews, mediaPaths, previewFileOf, previewsOf } from './previews.ts';
 
+test('prévia: caminho com espaço sozinho na linha (bloco de código da resposta) entra inteiro', () => {
+  const text = 'Pronto:\n```\nC:\\REZZU-TEMP\\DRA ANA\\saida\\R3 final.mp4\n```';
+  assert.ok(mediaPaths(text).includes('C:\\REZZU-TEMP\\DRA ANA\\saida\\R3 final.mp4'));
+});
+
 test('prévia ao vivo: acha os caminhos de mídia no comando e na saída', () => {
   const cmd = 'ffmpeg -y -i "H:/Meu Drive/bruto 1.MOV" -vf scale=540:-2 C:/REZZU-TEMP/x/previa.mp4 && echo pronto: out/folha.jpg';
   const got = mediaPaths(cmd, 'C:/trab');

@@ -18,6 +18,7 @@ import { baseCheck, captionFrom, isInsideAny, latestFiles, marksText, newerFiles
 import { mentionedDirs } from './permissions.ts';
 import { expandCommand, guessKind, listSkills, parseLearnings } from './skills.ts';
 import { triageKind } from './triage.ts';
+import { backgroundOfJob } from './background.ts';
 
 /**
  * Andamento de uma demanda: produção → aprovação → pronto para agendar. A produção é uma etapa só, na conversa contínua
@@ -303,8 +304,10 @@ export function clientMessage(officeId: string, clientId: string, raw: string, b
   // o pedido vai para a sessão escolhida na conversa (várias podem estar abertas); sem escolha, a mais nova
   const sess = sessionFor(officeId, clientId, workerId, by);
   const jobs = all<AgentJob>("SELECT * FROM jobs WHERE client_id = ? AND worker_id = ? AND (stage IS NULL OR stage != 'aprovacao') ORDER BY created_at DESC", clientId, sess.id);
-  // conversa longa (ou longa e parada): antes do pedido, memória e resumo, e o pedido vai numa conversa limpa
-  if (!noRefresh && !jobs.some((j) => ['fila', 'rodando', 'aguardando'].includes(j.status)) && needsRefresh(sess.sessionId ?? null, jobs)) {
+  // conversa longa (ou longa e parada): antes do pedido, memória e resumo, e o pedido vai numa conversa limpa. Nunca com
+  // render em segundo plano rodando: a conversa nova não saberia o que ele é (07/12/2026, a troca no meio da fila perdeu o fio)
+  const rendering = jobs.some((j) => backgroundOfJob(j.id).some((t) => t.status === 'rodando' || t.status === 'esperando'));
+  if (!noRefresh && !rendering && !jobs.some((j) => ['fila', 'rodando', 'aguardando'].includes(j.status)) && needsRefresh(sess.sessionId ?? null, jobs)) {
     const e = startRefresh(office, client, sess, raw, by, newRequest);
     if (!e) return null;
   }

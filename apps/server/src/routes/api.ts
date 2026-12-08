@@ -55,7 +55,7 @@ import { closeLive, focusLive, getLive, listLive, watchFrame } from '../agents/l
 import { localDay, startDaily } from '../agents/daily.ts';
 import { latestUsage } from '../agents/usage.ts';
 import { copyStatus, getCopy, moveSafe, startCopy, waitCopy } from '../agents/files.ts';
-import { addPreviews, mediaInDirs, mediaPaths, previewFileOf, previewsOf } from '../agents/previews.ts';
+import { addPreviews, mediaInDirs, mediaPaths, previewFileOf, previewsOf, videoJobs } from '../agents/previews.ts';
 import { captionRow, exportRow, previewFile, previewTimeline, renderTimeline } from '../video/service.ts';
 import { EXPORT_FORMATS, probe, transcribe } from '@office/video-engine';
 
@@ -2110,6 +2110,12 @@ export async function api(app: FastifyInstance) {
       const file = previewFileOf(id, String((req.query as any).path ?? ''));
       if (!file) return reply.code(404).send({ error: 'Arquivo não encontrado' });
       return sendMedia(req, reply, file);
+    });
+    // tarefas com vídeo novo: o Estúdio mostra como "editando agora", mesmo fora da etapa de vídeo
+    r.get('/api/offices/:officeId/previas-video', async (req, reply) => {
+      if (!requireMember(req, reply)) return;
+      const officeId = (req.params as any).officeId;
+      return videoJobs().filter((v) => one('SELECT id FROM jobs WHERE id = ? AND office_id = ?', v.jobId, officeId)).slice(0, 12);
     });
     // ao vivo: o passo atual do funcionário e os comandos em segundo plano do escritório
     r.get('/api/offices/:officeId/jobs/:id/ao-vivo', async (req, reply) => {

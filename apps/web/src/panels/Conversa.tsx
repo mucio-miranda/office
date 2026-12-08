@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { HelperRequests } from './HelperRequests';
 import { LivePanel } from './LivePanel';
-import { ArrowUp, Check, ChevronDown, History, Reply, Sparkles, Square, SquareTerminal, Wrench } from 'lucide-react';
+import { ArrowUp, Check, Clapperboard, ChevronDown, History, Reply, Sparkles, Square, SquareTerminal, Wrench } from 'lucide-react';
 import { desktop } from '../lib/desktop';
 import { LimitBadge } from './LimitBadge';
 import { MODEL_CHOICES, canWork, type AgentJob, type Client, type ClientSession, type Demand, type JobMessage, type Worker } from '@office/shared';
@@ -58,6 +58,42 @@ export function asJson(text: string): Record<string, unknown> | null {
   return keys.length >= 2 ? Object.fromEntries(keys.map((k) => [k, true])) : null;
 }
 const BRIEFING_KEYS = ['segmento', 'publico', 'objetivos', 'tomDeVoz', 'diferenciais'];
+
+/** Vídeos citados numa resposta (entre crases, aspas ou soltos), sem repetir: os dois primeiros tocam na conversa. */
+export function citedVideos(text: string) {
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const p = raw.trim().replace(/[.,;:)\]]+$/, '');
+    if (/\.(mp4|mov|m4v|webm)$/i.test(p) && /^([A-Za-z]:[\\/]|\\\\|\/)/.test(p) && !out.includes(p)) out.push(p);
+  };
+  // caminho sozinho na linha (o padrão da casa, em bloco de código), mesmo com espaços
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z]:[\\/][^\n"'`<>|*?]+?\.(?:mp4|mov|m4v|webm))[ \t]*$/gim)) add(m[1]);
+  for (const m of text.matchAll(/["'`]([^"'`\n]+)["'`]/g)) add(m[1]);
+  for (const m of text.matchAll(/[A-Za-z]:[\\/][^\s"'`<>|*?\n]+\.(?:mp4|mov|m4v|webm)\b/gi)) add(m[0]);
+  return out.slice(0, 2);
+}
+
+/**
+ * O vídeo que o funcionário entregou toca na própria conversa, com o botão para abrir no Estúdio. Só sai o que o Office
+ * registrou como feito nesta tarefa (a prévia); o que não está lá (um bruto citado, ou depois de reiniciar) some sozinho.
+ */
+function ChatVideo({ base, jobId, path }: { base: string; jobId: string; path: string }) {
+  const [failed, setFailed] = useState(false);
+  const open = useStore((s) => s.open);
+  if (failed) return null;
+  const name = path.split(/[\\/]/).pop();
+  return (
+    <figure className="msg-video">
+      <video controls preload="metadata" src={`${base}/jobs/${jobId}/previas/arquivo?path=${encodeURIComponent(path)}`} onError={() => setFailed(true)} />
+      <figcaption>
+        <span className="mono small truncate" title={path}>{name}</span>
+        <button type="button" className="ghost small" onClick={() => open('video', `job:${jobId}`)} title="Abre no Estúdio de vídeo, onde dá para pausar e comentar no minuto exato">
+          <Clapperboard size={12} /> Abrir no Estúdio
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
 
 /** Atalhos das tarefas de todo dia: preenchem o pedido para a pessoa completar e enviar. */
 const SHORTCUTS: { label: string; text: string }[] = [
@@ -215,7 +251,13 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
         </div>
       );
     }
-    return <div key={m.id} className="msg">{who}<div className="msg-text md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.text) }} /></div>;
+    return (
+      <div key={m.id} className="msg">
+        {who}
+        <div className="msg-text md" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.text) }} />
+        {citedVideos(m.text).map((p) => <ChatVideo key={p} base={base} jobId={m.jobId} path={p} />)}
+      </div>
+    );
   };
   const block = (b: Msg | { steps: Msg[] }, i: number) => {
     if ('steps' in b) {

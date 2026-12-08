@@ -1757,3 +1757,9 @@ body { cursor: var(--cur-arrow), default; }
 @keyframes bg-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { .bg-bar.indeterminate i { animation: none; width: 100%; opacity: 0.35; } }
 .bg-out summary { cursor: pointer; color: var(--muted-foreground); }
+
+/* vídeo entregue tocando na conversa, com o atalho para o Estúdio */
+.msg-video { margin: 8px 0 0; max-width: 420px; display: flex; flex-direction: column; gap: 4px; }
+.msg-video video { width: 100%; max-height: 420px; border-radius: var(--radius); background: #000; border: 1px solid var(--border); }
+.msg-video figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted-foreground); }
+.msg-video figcaption .truncate { flex: 1; min-width: 0; }

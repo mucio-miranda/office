@@ -9,7 +9,7 @@ process.env.OFFICE_DATA = dataDir;
 process.env.OFFICE_HOOK_TEST = '1';
 const { readProgress, startBackground, stopBackground, wireBackground, backgroundOfJob } = await import('./background.ts');
 const { blockedCommand } = await import('./permissions.ts');
-const { blockReason } = await import('./office-hook.mjs');
+const { blockReason } = (await import('./office-hook.mjs' as string)) as { blockReason: (tool: string, input?: Record<string, unknown>) => string | null };
 
 const wait = async (ok: () => boolean, ms = 15000) => { for (let i = 0; i < ms / 50 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); };
 
@@ -75,4 +75,17 @@ test('parar um comando não acorda o funcionário', async () => {
   await wait(() => backgroundOfJob('job-bg-2')[0]?.status === 'parado' && !!backgroundOfJob('job-bg-2')[0]?.endedAt);
   assert.equal(backgroundOfJob('job-bg-2')[0].status, 'parado');
   assert.deepEqual(delivered, []);
+});
+
+test('vídeo que o render gerou entra na prévia (toca na conversa e aparece no Estúdio)', async () => {
+  const { previewsOf, videoJobs } = await import('./previews.ts');
+  const delivered: string[] = [];
+  wireBackground({ takeRender: () => true, releaseRender: () => {}, deliver: (_j, _t, d) => delivered.push(d) });
+  const job = { id: 'job-bg-3', officeId: 'of-1', cwd: dataDir } as never;
+  const out = path.join(dataDir, 'final R4.mp4').replaceAll('\\', '/');
+  const script = `require('fs').writeFileSync(${JSON.stringify(out)}, 'x'); console.log('pronto: ' + ${JSON.stringify(JSON.stringify(out))})`;
+  startBackground(job, { comando: `"${process.execPath.replaceAll('\\', '/')}" -e ${JSON.stringify(script)}`, titulo: 'Render R4' });
+  await wait(() => delivered.length > 0);
+  assert.ok(previewsOf('job-bg-3').some((p) => p.kind === 'video' && /final R4\.mp4$/.test(p.path)));
+  assert.equal(videoJobs()[0]?.jobId, 'job-bg-3');
 });

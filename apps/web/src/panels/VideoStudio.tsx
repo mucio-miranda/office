@@ -29,21 +29,34 @@ const rid = () => Math.random().toString(36).slice(2, 8);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function VideoStudio() {
-  const { office, timelines, live, agents, jobs, clients, panelArg } = useStore();
+  const { office, timelines, live, agents, jobs, clients, panelArg, workers } = useStore();
   // quem está editando vídeo agora: a TV mostra cada prévia que sai e deixa comentar no minuto
   const editors = new Set(agents.filter((a) => a.slug === 'editor-de-video').map((a) => a.id));
   // vídeo de cliente roda na sessão (sem editor fixo): vale a etapa de vídeo da esteira
-  const editing = jobs.filter((j) => (editors.has(j.agentId) || j.stage === 'video') && ['rodando', 'fila', 'aguardando'].includes(j.status));
-  const [watchId, setWatchId] = useState<string | null>(null);
+  // e qualquer conversa de cliente com vídeo novo ou render em segundo plano (o vídeo é feito na sessão do cliente)
+  const bgTasks = useStore((s) => s.bgTasks);
+  const [videoIds, setVideoIds] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api<{ jobId: string }[]>(`/api/offices/${office!.id}/previas-video`).then((l) => { if (alive) setVideoIds(l.map((v) => v.jobId)); }).catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, [office]);
+  const rendering = new Set(Object.values(bgTasks).filter((t) => t.status === 'rodando' || t.status === 'esperando').map((t) => t.jobId));
+  const editing = jobs.filter((j) => ((editors.has(j.agentId) || j.stage === 'video') && ['rodando', 'fila', 'aguardando'].includes(j.status)) || videoIds.includes(j.id) || rendering.has(j.id));
+  // "Abrir no Estúdio" da conversa: panelArg = job:<id>
+  const [watchId, setWatchId] = useState<string | null>(panelArg?.startsWith('job:') ? panelArg.slice(4) : null);
   const watchJob = jobs.find((j) => j.id === watchId);
   const [openId, setOpenId] = useState<string | null>(null);
   // projetos de vídeo do HyperFrames: a tela inicial do estúdio ('home') ou um projeto aberto no editor
   const motion = useMotion();
-  const [motionSel, setMotionSel] = useState<'home' | MotionProject | null>('home');
+  const [motionSel, setMotionSel] = useState<'home' | MotionProject | null>(panelArg?.startsWith('job:') ? null : 'home');
   const openMotion = (m: 'home' | MotionProject | null) => { setMotionSel(m); if (m) { setOpenId(null); setLiveId(null); setWatchId(null); } };
   // a TV da ilha no mapa abre o estúdio já no app ao vivo (panelArg = live:<id>)
   const [liveId, setLiveId] = useState<string | null>(panelArg?.startsWith('live:') ? panelArg.slice(5) : null);
   useEffect(() => { if (panelArg?.startsWith('live:')) { setLiveId(panelArg.slice(5)); setMotionSel(null); } }, [panelArg]);
+  useEffect(() => { if (panelArg?.startsWith('job:')) { setWatchId(panelArg.slice(4)); setLiveId(null); setMotionSel(null); setOpenId(null); } }, [panelArg]);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const island = live.filter((s) => ISLAND_TOOLS.has(s.toolId) && s.status !== 'erro');
@@ -52,11 +65,11 @@ export function VideoStudio() {
     <div className="studio">
       <aside className="studio-list">
         <MotionSideList motion={motion} active={motionSel === 'home' ? 'home' : motionSel?.key ?? null} onOpen={openMotion} onHome={() => openMotion('home')} />
-        {editing.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Editando agora</div>}
+        {editing.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Vídeos das conversas</div>}
         {editing.map((j) => (
           <button key={j.id} className={`tl-item ${j.id === watchId ? 'active' : ''}`} onClick={() => { setWatchId(j.id); setLiveId(null); setMotionSel(null); }}>
-            <b className="row gap"><Radio size={13} /> {agents.find((a) => a.id === j.agentId)?.name}</b>
-            <small className={j.status === 'rodando' ? 'st-rodando' : 'st-aguardando'}><span className="status-dot" />{clients.find((c) => c.id === j.clientId)?.name ?? 'tarefa avulsa'} · {j.status === 'rodando' ? 'ao vivo' : j.status === 'fila' ? 'na fila' : 'esperando resposta'}</small>
+            <b className="row gap"><Radio size={13} /> {workers.find((w) => w.id === j.workerId)?.name ?? agents.find((a) => a.id === j.agentId)?.name}</b>
+            <small className={j.status === 'rodando' ? 'st-rodando' : 'st-aguardando'}><span className="status-dot" />{clients.find((c) => c.id === j.clientId)?.name ?? 'tarefa avulsa'} · {rendering.has(j.id) ? 'renderizando' : j.status === 'rodando' ? 'ao vivo' : j.status === 'fila' ? 'na fila' : j.status === 'aguardando' ? 'esperando resposta' : 'vídeo pronto'}</small>
           </button>
         ))}
         {island.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Na ilha agora</div>}

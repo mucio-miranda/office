@@ -22,6 +22,8 @@ export function mediaPaths(text: string, cwd?: string): string[] {
     if (!MEDIA.test(p)) return;
     out.add(path.isAbsolute(p) || !cwd ? p : path.resolve(cwd, p));
   };
+  // caminho sozinho na linha (bloco de código na resposta do funcionário), mesmo com espaços
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z]:[\\/][^\n"'`<>|*?]+?\.(?:mp4|mov|m4v|webm|png|jpe?g|webp))[ \t]*$/gim)) add(m[1]);
   for (const m of text.matchAll(/["'`]([^"'`\n]+)["'`]/g)) add(m[1]);
   for (const m of text.matchAll(/(?:[A-Za-z]:[\\/]|\\\\|\.{0,2}[\\/])?[^\s"'`<>|*?\n=]+\.(?:mp4|mov|m4v|webm|png|jpe?g|webp)\b/gi)) add(m[0]);
   return [...out];
@@ -87,5 +89,9 @@ export function previewFileOf(jobId: string, file: string) {
   const hit = lists.get(jobId)?.find((p) => path.resolve(p.path).toLowerCase() === key);
   return hit && existsSync(hit.path) ? hit.path : null;
 }
+
+/** Tarefas com vídeo novo registrado (o Estúdio lista como "editando agora"), da mais recente para a mais antiga. */
+export const videoJobs = () => [...lists].filter(([, l]) => l.some((p) => p.kind === 'video'))
+  .map(([jobId, l]) => ({ jobId, at: l.filter((p) => p.kind === 'video').at(-1)!.at })).sort((a, b) => b.at.localeCompare(a.at));
 
 export const clearPreviews = (jobId: string) => lists.delete(jobId);

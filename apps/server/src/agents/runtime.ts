@@ -21,6 +21,7 @@ import { startHistory } from './skillsRepo.ts';
 import { anexosDir, isOwner } from './attachments.ts';
 import { pickRunnable, queueRank, turnCost, waitReason, type QueueEntry } from './queue.ts';
 import { ensureTitular, syncWorker } from './workers.ts';
+import { addPreviews, mediaPaths } from './previews.ts';
 import { rendersInBackground, stopBackgroundOfJob, wireBackground } from './background.ts';
 
 /**
@@ -577,6 +578,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
   if (session) args.push('--resume', session);
 
   const skillsBefore = reviewer ? null : skillsFingerprint(office);
+  const turnStart = Date.now();
   setJob(jobId, { status: 'rodando', turnStartedAt: now() });
   setAgentStatus(agent.id, office.id, 'trabalhando');
   logActivity(office.id, `agent:${agent.slug}`, resume ? 'retomou' : 'começou', job.prompt.slice(0, 120));
@@ -655,7 +657,11 @@ async function start(jobId: string, typed: string, resume: boolean) {
         // só grava quando muda de verdade (o medidor não precisa de cada passo)
         if (ctx && Math.abs(ctx - lastCtx) >= 5_000) { lastCtx = ctx; setJob(jobId, { contextTokens: ctx }); }
         for (const block of ev.message?.content ?? []) {
-          if (block.type === 'text' && block.text?.trim()) addMessage(jobId, office.id, 'agente', block.text.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim());
+          if (block.type === 'text' && block.text?.trim()) {
+            addMessage(jobId, office.id, 'agente', block.text.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim());
+            // vídeo ou imagem que ele entregou nesta parte (feito agora, não o bruto citado): toca na conversa e aparece no Estúdio
+            try { addPreviews(jobId, mediaPaths(block.text, cwd), turnStart - 60_000); } catch { /* prévia é extra */ }
+          }
           if (block.type === 'tool_use') {
             const text = describeTool(block.name, block.input ?? {});
             addMessage(jobId, office.id, 'ferramenta', text);

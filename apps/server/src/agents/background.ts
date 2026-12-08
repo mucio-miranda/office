@@ -6,6 +6,7 @@ import { config } from '../config.ts';
 import { now, logActivity } from '../db.ts';
 import { broadcast } from '../realtime.ts';
 import { blockedCommand } from './permissions.ts';
+import { addPreviews, mediaInDirs, mediaPaths } from './previews.ts';
 
 /**
  * Comandos longos (render, transcrição de lote, fila de bases) rodam no Office, fora da sessão do funcionário.
@@ -115,6 +116,12 @@ function launch(e: Entry) {
     e.task.endedAt = now();
     if (e.task.status === 'concluido') e.task.progress = 1;
     send(e, true);
+    // o que o render gerou entra na prévia: toca na conversa e aparece no Estúdio
+    try {
+      const since = Date.parse(e.task.startedAt) - 60_000;
+      const said = [e.task.command, ...e.task.tail].join('\n');
+      addPreviews(e.task.jobId, [...mediaPaths(said, e.task.cwd), ...mediaInDirs(said, e.task.cwd, since)], since);
+    } catch { /* prévia é extra */ }
     const took = minutes(Date.now() - Date.parse(e.task.startedAt));
     const tail = e.task.tail.slice(-15).join('\n');
     const head = stopped ? `O comando em segundo plano "${e.task.title}" foi parado por uma pessoa depois de ${took}.`
