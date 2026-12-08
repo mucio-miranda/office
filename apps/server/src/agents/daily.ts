@@ -238,13 +238,17 @@ export async function startDaily(office: Office, day: string, by: string) {
   });
 }
 
-/** Todo dia, a partir das 19h (OFFICE_DAILY_HOUR), sai o daily de quem trabalhou. OFFICE_DAILY=0 desliga. */
+/** Hora do daily do escritório: a escolhida pelo dono (Equipe), senão OFFICE_DAILY_HOUR, senão 19h. -1 = não sai sozinho. */
+export const dailyHourOf = (office: Pick<Office, 'dailyHour'>) => office.dailyHour ?? Number(process.env.OFFICE_DAILY_HOUR ?? 19);
+
+/** Todo dia, a partir do horário de cada escritório, sai o daily de quem trabalhou. OFFICE_DAILY=0 desliga em todos. */
 const tried = new Set<string>();
-export async function dailyTick() {
+export async function dailyTick(at = new Date()) {
   if (process.env.OFFICE_DAILY === '0') return;
-  if (new Date().getHours() < Number(process.env.OFFICE_DAILY_HOUR ?? 19)) return;
-  const day = localDay();
+  const day = localDay(at);
   for (const office of all<Office>('SELECT * FROM offices')) {
+    const hour = dailyHourOf(office);
+    if (hour < 0 || at.getHours() < hour) continue;
     const key = `${office.id}:${day}`;
     if (tried.has(key)) continue;
     tried.add(key);

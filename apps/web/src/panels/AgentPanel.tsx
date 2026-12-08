@@ -106,7 +106,7 @@ export function AgentPanel() {
             <span className="row gap"><Plus size={14} /> Nova tarefa</span>
           </button>
           {agent.slug === 'gerente' && (
-            <button className="job-item" disabled={dailyBusy} title="Resumo em tópicos do que a equipe fez hoje com os funcionários, no Office e no terminal desta máquina. Sai sozinho todo dia às 19h."
+            <button className="job-item" disabled={dailyBusy} title={`Resumo em tópicos do que a equipe fez hoje com os funcionários, no Office e no terminal desta máquina. ${(useStore.getState().office?.dailyHour ?? 19) < 0 ? 'O envio automático está desligado (Equipe > Daily report).' : `Sai sozinho todo dia a partir das ${useStore.getState().office?.dailyHour ?? 19}h (muda em Equipe > Daily report).`}`}
               onClick={async () => {
                 setDailyBusy(true);
                 try { const j = await api<AgentJob>(`${base}/daily`, { body: {} }); setJobId(j.id); }

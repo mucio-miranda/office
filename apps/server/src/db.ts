@@ -220,6 +220,8 @@ const MIGRATIONS: string[] = [
   // cérebros: pastas de notas (cofres do Obsidian) ligadas ao escritório; as notas continuam na pasta do usuário
   `CREATE TABLE cerebros (id TEXT PRIMARY KEY, office_id TEXT NOT NULL REFERENCES offices(id) ON DELETE CASCADE,
      name TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL);`,
+  // horário do daily report escolhido pelo dono (vazio = 19h; -1 = desligado)
+  `ALTER TABLE offices ADD COLUMN daily_hour INTEGER;`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');

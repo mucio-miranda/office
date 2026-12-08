@@ -171,6 +171,8 @@ export interface Office {
   backupDir: string | null;
   /** Modelo dos funcionários (sonnet gasta menos limite da assinatura); vazio = o padrão do Claude Code. */
   defaultModel?: string | null;
+  /** Hora em que o daily report sai sozinho (0 a 23); vazio = 19h; -1 = não sai sozinho. */
+  dailyHour?: number | null;
   theme: OfficeTheme;
   createdAt: string;
 }

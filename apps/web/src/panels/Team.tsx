@@ -108,6 +108,7 @@ export function Team() {
       </section>}
 
       {isOwner && <ModelCard />}
+      {isOwner && <DailyCard />}
       {isOwner && <SkillsCard />}
       {isOwner && <BackupCard />}
       {isOwner && <DriveApiCard />}
@@ -250,7 +251,7 @@ function ModelCard() {
     <section className="card stack">
       <div>
         <h3>Modelo dos funcionários</h3>
-        <p className="muted small" style={{ margin: '4px 0 0' }}>Vale para todos os pedidos. O Sonnet gasta bem menos do limite da assinatura e dá conta da maior parte do trabalho; o Opus é para quando precisar do máximo. O daily report usa sempre o Sonnet.</p>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>Vale para todos os pedidos. O Sonnet gasta bem menos do limite da assinatura e dá conta da maior parte do trabalho; o Opus é para quando precisar do máximo. O daily report usa um modelo mais leve, para gastar pouco.</p>
       </div>
       <select value={cur} onChange={async (e) => {
         try { await api(`/api/offices/${office!.id}`, { method: 'PATCH', body: { defaultModel: e.target.value || null } }); await enterOffice(office!.id); notify('Modelo atualizado: vale a partir do próximo pedido'); }
@@ -259,6 +260,29 @@ function ModelCard() {
         <option value="">Padrão do Claude Code</option>
         <option value="sonnet">Sonnet (gasta menos)</option>
         <option value="opus">Opus (o mais capaz)</option>
+      </select>
+    </section>
+  );
+}
+
+/** Horário do daily report: sai sozinho todo dia a partir dessa hora, para quem trabalhou; dá para desligar. */
+function DailyCard() {
+  const { office, agents, notify, enterOffice } = useStore();
+  const cur = office?.dailyHour ?? 19;
+  const who = agents.find((a) => a.slug === 'gerente')?.name ?? 'O gerente';
+  return (
+    <section className="card stack">
+      <div>
+        <h3>Daily report</h3>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>{who} escreve sozinho, todo dia a partir deste horário, o resumo do que cada um fez. Desligado, ele só sai pelo botão no painel do {who}.</p>
+      </div>
+      <select aria-label="Horário do daily report" value={String(cur)} onChange={async (e) => {
+        const v = Number(e.target.value);
+        try { await api(`/api/offices/${office!.id}`, { method: 'PATCH', body: { dailyHour: v } }); await enterOffice(office!.id); notify(v < 0 ? 'Daily automático desligado' : `Daily automático a partir das ${v}h`); }
+        catch (x) { notify((x as Error).message); }
+      }}>
+        {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>A partir das {h}h{h === 19 ? ' (padrão)' : ''}</option>)}
+        <option value={-1}>Desligado (só pelo botão)</option>
       </select>
     </section>
   );
