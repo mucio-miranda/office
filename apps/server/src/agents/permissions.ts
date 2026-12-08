@@ -12,6 +12,23 @@ export const ALWAYS_DENIED = [
   'mcp__claude_ai_Notion__notion-delete-pages', 'mcp__claude_ai_Notion__notion-delete-databases',
 ];
 
+/**
+ * Comando que o Office roda por fora do Claude Code (segundo plano) passa pelas mesmas travas do Bash: cada trecho
+ * (separado por ;, &&, ||, |, quebra de linha ou subcomando) não pode começar por um comando bloqueado, e cmdlets de
+ * apagar ou mover do PowerShell não valem em lugar nenhum. Devolve o que bloqueou, ou null.
+ */
+export function blockedCommand(command: string) {
+  const prefixes = ALWAYS_DENIED.map((r) => r.match(/^Bash\((.+):\*\)$/)?.[1]).filter((p): p is string => !!p);
+  const cmdlets = ALWAYS_DENIED.map((r) => r.match(/^PowerShell\((.+):\*\)$/)?.[1]).filter((p): p is string => !!p);
+  for (const c of cmdlets) if (command.toLowerCase().includes(c.toLowerCase())) return c;
+  for (const raw of command.split(/&&|\|\||[;|\n`]|\$\(|\(/)) {
+    // tira prefixos que não mudam o comando (sudo, env, VAR=x) e o caminho do executável
+    const seg = raw.trim().replace(/^(?:sudo\s+|env\s+|\w+=\S*\s+)+/, '').replace(/^["']?(?:[\w.:-]*[\\/])+/, '');
+    for (const p of prefixes) if (seg === p || seg.toLowerCase().startsWith(`${p.toLowerCase()} `) || seg.toLowerCase().startsWith(`${p.toLowerCase()}.exe`)) return p;
+  }
+  return null;
+}
+
 /** Caminho absoluto no formato das regras de permissão do Claude Code: C:\Pasta vira //c/Pasta. */
 export function ruleRoot(dir: string) {
   const abs = path.resolve(dir).replaceAll('\\', '/');

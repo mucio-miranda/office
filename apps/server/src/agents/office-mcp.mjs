@@ -102,6 +102,21 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { de: { type: 'string', description: 'caminho completo do que mover' }, para: { type: 'string', description: 'caminho completo do destino (pasta existente ou novo nome)' }, motivo: { type: 'string', description: 'o pedido da pessoa, em poucas palavras' } }, required: ['de', 'para', 'motivo'] },
   },
   {
+    name: 'segundo_plano_iniciar',
+    description: 'Roda pelo Office um comando demorado (render, transcrição de lote, fila de bases; tudo que passa de ~2 min), fora desta conversa. Volta na hora com o id. A pessoa vê o progresso e a saída na conversa, e quando o comando terminar o resultado (código, últimas linhas e o arquivo com a saída completa) chega aqui como uma mensagem que acorda você para seguir. Depois de iniciar, diga à pessoa o que está rodando e encerre a sua parte: não fique esperando. O comando roda no mesmo bash dos seus comandos, com as mesmas travas (sem apagar, mover nem enviar). Para mostrar progresso, prefira scripts que imprimem "N/M" ou porcentagem.',
+    inputSchema: { type: 'object', properties: { comando: { type: 'string', description: 'o comando completo, como você rodaria no Bash' }, pasta: { type: 'string', description: 'pasta onde rodar (caminho completo; padrão: a pasta desta conversa)' }, titulo: { type: 'string', description: 'o que é, para a pessoa entender (ex.: "Render das bases R4 a R6")' } }, required: ['comando', 'titulo'] },
+  },
+  {
+    name: 'segundo_plano_ver',
+    description: 'Mostra os comandos em segundo plano desta conversa: situação, tempo, progresso e as últimas linhas. Use só quando a pessoa perguntar; o fim de cada um já chega sozinho aqui.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'um comando só (opcional)' } } },
+  },
+  {
+    name: 'segundo_plano_parar',
+    description: 'Para um comando em segundo plano desta conversa (o processo e o que ele abriu). Use quando a pessoa pedir ou quando o comando estiver errado.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+  },
+  {
     name: 'navegador_liberar',
     description: 'Devolve a vez do navegador (Chrome e pasta Downloads, que servem a todos os clientes). Chame quando terminar o tunning e os arquivos baixados já estiverem na pasta do trabalho. Se usar o Chrome de novo, a vez é pedida sozinha.',
     inputSchema: { type: 'object', properties: {} },

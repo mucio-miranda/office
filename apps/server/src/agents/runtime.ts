@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { APPROVAL_MARKER, APPROVED_MARKER, uid, type AgentJob, type AgentProfile, type Client, type Demand, type JobMessage, type Office, type Stage, type Worker } from '@office/shared';
+import { APPROVAL_MARKER, APPROVED_MARKER, uid, type AgentJob, type AgentProfile, type Client, type Demand, type JobLive, type JobMessage, type LiveStep, type Office, type Stage, type Worker } from '@office/shared';
 import { config } from '../config.ts';
 import { all, insert, now, one, update, logActivity } from '../db.ts';
 import { broadcast, invalidate } from '../realtime.ts';
@@ -21,6 +21,7 @@ import { startHistory } from './skillsRepo.ts';
 import { anexosDir, isOwner } from './attachments.ts';
 import { pickRunnable, queueRank, turnCost, waitReason, type QueueEntry } from './queue.ts';
 import { ensureTitular, syncWorker } from './workers.ts';
+import { rendersInBackground, stopBackgroundOfJob, wireBackground } from './background.ts';
 
 /**
  * Cada funcionário de IA é uma sessão do Claude Code em modo headless (`claude -p`). Ela roda dentro da pasta do
@@ -106,7 +107,8 @@ const renderWaiting = new Set<string>();
 
 export function takeRender(job: AgentJob) {
   const t = Date.now();
-  if (render && render.jobId !== job.id && jobTokens.has(render.jobId) && render.until > t) {
+  // quem renderiza em segundo plano segura a vez mesmo depois que a parte dele acabou
+  if (render && render.jobId !== job.id && (jobTokens.has(render.jobId) || rendersInBackground(render.jobId)) && render.until > t) {
     if (!renderWaiting.has(job.id)) {
       renderWaiting.add(job.id);
       const who = clientNameOf(render.jobId);
@@ -121,7 +123,7 @@ export function takeRender(job: AgentJob) {
 
 export function releaseRender(jobId: string) {
   renderWaiting.delete(jobId);
-  if (render?.jobId === jobId) render = null;
+  if (render?.jobId === jobId && !rendersInBackground(jobId)) render = null;
 }
 
 export function takeBrowser(job: AgentJob) {
@@ -143,6 +145,75 @@ export function takeBrowser(job: AgentJob) {
 export function releaseBrowser(jobId: string) {
   browserWaiting.delete(jobId);
   if (browser?.jobId === jobId) browser = null;
+}
+
+/**
+ * O que cada funcionário está fazendo agora, como no terminal: o passo atual com o relógio correndo e o fim da saída dos
+ * últimos comandos. Fica só na memória (a conversa guarda a linha resumida de cada passo).
+ */
+const liveState = new Map<string, JobLive>();
+const stepIds = new Map<string, Map<string, { step: LiveStep; tool: string }>>();
+export const jobLiveOf = (jobId: string): JobLive => liveState.get(jobId) ?? { current: null, recent: [], answeredAt: null };
+function liveOf(jobId: string) {
+  let l = liveState.get(jobId);
+  if (!l) { l = { current: null, recent: [], answeredAt: null }; liveState.set(jobId, l); }
+  return l;
+}
+const sendLive = (officeId: string, jobId: string) => broadcast(officeId, { t: 'jobLive', jobId, live: liveOf(jobId) });
+/** Saída que vale mostrar: a de comandos e ferramentas externas (a de Read é o próprio arquivo). */
+const SHOW_OUTPUT = /^(Bash|PowerShell|mcp__|WebSearch|WebFetch|Skill)/;
+function stepStarted(officeId: string, jobId: string, toolId: string, tool: string, text: string) {
+  const l = liveOf(jobId);
+  const step: LiveStep = { text, startedAt: now() };
+  if (!stepIds.has(jobId)) stepIds.set(jobId, new Map());
+  stepIds.get(jobId)!.set(toolId, { step, tool });
+  l.current = step;
+  l.answeredAt = null;
+  sendLive(officeId, jobId);
+}
+export function outputTail(content: unknown, lines = 12, max = 1500) {
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) ? content.map((c) => (c && typeof c === 'object' && 'text' in c ? String((c as { text: unknown }).text) : '')).join('\n') : '';
+  const tail = text.replace(/\r/g, '').trimEnd().split('\n').slice(-lines).join('\n');
+  return tail.length > max ? `…${tail.slice(-max)}` : tail;
+}
+function stepEnded(officeId: string, jobId: string, toolId: string, content: unknown, isError: boolean) {
+  const ids = stepIds.get(jobId);
+  const hit = ids?.get(toolId);
+  if (!ids || !hit) return;
+  ids.delete(toolId);
+  const { step, tool } = hit;
+  step.ms = Date.now() - Date.parse(step.startedAt);
+  step.ok = !isError;
+  if (SHOW_OUTPUT.test(tool) || isError) step.output = outputTail(content);
+  const l = liveOf(jobId);
+  l.recent = [...l.recent, step].slice(-6);
+  if (l.current === step) l.current = [...ids.values()].at(-1)?.step ?? null;
+  sendLive(officeId, jobId);
+}
+function liveClosed(officeId: string, jobId: string) {
+  stepIds.delete(jobId);
+  const l = liveOf(jobId);
+  l.current = null;
+  l.answeredAt = null;
+  sendLive(officeId, jobId);
+}
+
+/**
+ * Quando a parte respondeu (evento `result`) mas o processo não fechou: algo que ele deixou aberto (um comando em segundo
+ * plano do Claude Code) segura a sessão, e as mensagens da pessoa ficavam esperando por horas (07/12/2026). Passado um
+ * minuto, mensagem nova encerra o que ficou aberto e segue com ela.
+ */
+const answeredAt = new Map<string, number>();
+const LINGER_MS = 60_000;
+function flushIfLingering(jobId: string) {
+  const at = answeredAt.get(jobId);
+  const child = running.get(jobId);
+  if (!at || !child || !followups.has(jobId) || Date.now() - at < LINGER_MS) return;
+  answeredAt.delete(jobId);
+  const job = one<AgentJob>('SELECT office_id FROM jobs WHERE id = ?', jobId);
+  if (job) addMessage(jobId, job.officeId, 'sistema', 'O funcionário já tinha respondido, mas um comando que ele deixou aberto segurava a conversa. Encerrei esse comando para seguir com a sua mensagem.');
+  killTree(child);
 }
 
 /** Quem já foi avisado do motivo da espera na fila (o aviso sai uma vez por espera). */
@@ -257,7 +328,7 @@ export function replyToJob(jobId: string, text: string, display?: string, by?: s
  * pessoa: na fila, junta com o que espera; trabalhando, entra quando ele terminar a parte atual; esperando você, vai junto
  * com a sua resposta; parado, a conversa continua com ela.
  */
-export function deliverToJob(jobId: string, text: string, display: string, _by?: string, opts: { freshTurn?: boolean } = {}) {
+export function deliverToJob(jobId: string, text: string, display: string, _by?: string, opts: { freshTurn?: boolean; wake?: boolean } = {}) {
   const job = one<AgentJob>('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) return;
   addMessage(jobId, job.officeId, 'sistema', display);
@@ -266,9 +337,11 @@ export function deliverToJob(jobId: string, text: string, display: string, _by?:
   if (running.has(jobId)) {
     // freshTurn: a novidade muda o que a próxima parte pode fazer (skills liberadas), então nunca entra na parte que já roda
     if (opts.freshTurn || !injectLive(jobId, text)) followups.set(jobId, followups.has(jobId) ? `${followups.get(jobId)}\n\n${text}` : text);
+    flushIfLingering(jobId);
     return;
   }
-  if (job.status === 'aguardando' && !opts.freshTurn) { notes.set(jobId, notes.has(jobId) ? `${notes.get(jobId)}\n\n${text}` : text); return; }
+  // wake: o render em segundo plano terminou; acorda o funcionário mesmo se ele esperava a pessoa, para mostrar o resultado
+  if (job.status === 'aguardando' && !opts.freshTurn && !opts.wake) { notes.set(jobId, notes.has(jobId) ? `${notes.get(jobId)}\n\n${text}` : text); return; }
   if (opts.freshTurn) { const n = notes.get(jobId); notes.delete(jobId); if (n) text = `${n}\n\n${text}`; }
   setJob(jobId, { status: 'fila' });
   queue.push({ jobId, input: text, resume: !!job.sessionId });
@@ -317,6 +390,7 @@ export function followUpJob(jobId: string, text: string, display?: string, by?: 
   // como no terminal: entra no próximo passo dele, sem interromper o que está fazendo
   if (injectLive(jobId, text)) return;
   followups.set(jobId, followups.has(jobId) ? `${followups.get(jobId)}\n\n${text}` : text);
+  flushIfLingering(jobId);
 }
 
 export function cancelJob(jobId: string) {
@@ -326,6 +400,7 @@ export function cancelJob(jobId: string) {
   if (child) killTree(child);
   releaseLiveForJob(jobId);
   releaseBrowser(jobId);
+  stopBackgroundOfJob(jobId);
   releaseRender(jobId);
   queueNoticed.delete(jobId);
   const job = setJob(jobId, { status: 'cancelado' });
@@ -433,6 +508,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
     mcp.hints.push('- **Office** (servidor MCP `office`): o calendário de conteúdo do cliente. Use `calendario_listar` antes de planejar ou produzir. Quando o calendário do mês for definido, registre cada post com `calendario_salvar` (data, formato, tema, número). Durante a produção, mova cada peça de etapa: referencia > composicao > tunning > conferencia > aprovado > drive > postado, com os caminhos das peças finais em `files`. O tunning é parte do design: arte só passa de conferência com `tunning: "feito"`. Só uma pessoa dispensa o tunning, pela tela: se alguém pedir sem tunning, avise que precisa ser marcado no calendário.');
     mcp.hints.push('- **Arquivos do Drive** (`drive_caminho`, `copiar_para_local`, `copia_status`, `mover`): link do Drive que a pessoa mandar vira caminho no H: com `drive_caminho` (não procure pelo nome nem leia o banco do Drive por script). vídeo bruto e arquivo grande no Drive (H:) primeiro vão para o disco com `copiar_para_local`, na pasta TMP do trabalho; ler direto do H: com ffmpeg/whisper corta no meio. Mover ou renomear só com `mover` e só quando a pessoa pedir (comandos de mover são bloqueados; não peça para ela "liberar permissão", isso não existe aqui).');
     mcp.hints.push('- **Drive fora do H: e git** (`drive_copiar`, `drive_atalho`, `git_local`, `pedir_comando`): link só compartilhado com a conta (fora do Meu Drive) se copia para a pasta da agência com `drive_copiar` (Drive para Drive, sem baixar) ou ganha atalho com `drive_atalho`; não peça para a pessoa criar atalho nem use o Chrome para isso. Git em outra pasta: `git_local`. Enviar ao GitHub e criar repositório: `pedir_comando`.');
+    mcp.hints.push('- **Comando demorado** (`segundo_plano_iniciar`, `segundo_plano_ver`, `segundo_plano_parar`): render, transcrição de lote, fila de bases, tudo que passa de ~2 min roda pelo Office com `segundo_plano_iniciar` (comando, pasta, título). Diga à pessoa o que está rodando e encerre a sua parte: a conversa mostra o progresso e o resultado chega aqui quando terminar, acordando você para seguir. Bash em segundo plano, Monitor e espera com sleep/until são bloqueados: seguravam a conversa e a pessoa ficava sem resposta.');
     if (!isHelper) mcp.hints.push('- **Skills** (`pedir_skills`): para alterar ou criar uma skill (a pessoa pediu, ou confirmou que a correção vale para todos os clientes), peça com `pedir_skills` dizendo o que muda e pare com a linha de aprovação. As skills ficam travadas até o dono permitir; aí a próxima parte roda com elas liberadas.');
     if (!isHelper) mcp.hints.push('- **Ajudante** (`pedir_ajudante`): quando uma parte do trabalho pode andar em paralelo (ex.: tratar as fotos enquanto você monta os carrosséis), peça um ajudante com a tarefa e o motivo. Uma pessoa precisa aprovar; siga com o resto enquanto isso. O resultado dele chega nesta conversa.');
     if (usesChrome) mcp.hints.push('- **Navegador dividido**: o Chrome e a pasta Downloads servem a todos os clientes. Ao usar o Chrome você pega a vez dele sozinho (às vezes espera outro cliente terminar). Adiante antes o que não precisa do Chrome (base, composição, scripts); junte o uso do navegador (tunning, downloads) num trecho só e, quando os arquivos baixados já estiverem na pasta do trabalho, chame `navegador_liberar` para outro cliente usar.');
@@ -494,7 +570,7 @@ async function start(jobId: string, typed: string, resume: boolean) {
     const settingsFile = path.join(dir, 'settings.json');
     const q = (p: string) => `"${p.replace(/\\/g, '/')}"`;
     const hook = { type: 'command', command: `${q(process.execPath)} ${q(config.officeHook)}`, timeout: 4 * 3600 };
-    const pre = [{ matcher: 'Bash', hooks: [hook] }, ...(usesChrome ? [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [hook] }] : [])];
+    const pre = [{ matcher: 'Bash|Monitor', hooks: [hook] }, ...(usesChrome ? [{ matcher: 'mcp__claude-in-chrome__.*', hooks: [hook] }] : [])];
     writeFileSync(settingsFile, JSON.stringify({ hooks: { PreToolUse: pre, PostToolUse: [{ matcher: 'Bash|Read', hooks: [hook] }] } }, null, 2), 'utf8');
     args.push('--settings', settingsFile);
   }
@@ -580,7 +656,15 @@ async function start(jobId: string, typed: string, resume: boolean) {
         if (ctx && Math.abs(ctx - lastCtx) >= 5_000) { lastCtx = ctx; setJob(jobId, { contextTokens: ctx }); }
         for (const block of ev.message?.content ?? []) {
           if (block.type === 'text' && block.text?.trim()) addMessage(jobId, office.id, 'agente', block.text.replace(APPROVAL_MARKER, '').replace(APPROVED_MARKER, '').trim());
-          if (block.type === 'tool_use') addMessage(jobId, office.id, 'ferramenta', describeTool(block.name, block.input ?? {}));
+          if (block.type === 'tool_use') {
+            const text = describeTool(block.name, block.input ?? {});
+            addMessage(jobId, office.id, 'ferramenta', text);
+            if (block.id) stepStarted(office.id, jobId, block.id, block.name, text);
+          }
+        }
+      } else if (ev.type === 'user') {
+        for (const block of Array.isArray(ev.message?.content) ? ev.message.content : []) {
+          if (block?.type === 'tool_result' && block.tool_use_id) stepEnded(office.id, jobId, block.tool_use_id, block.content, !!block.is_error);
         }
       } else if (ev.type === 'rate_limit_event') {
         const u = recordUsage(ev.rate_limit_info);
@@ -594,6 +678,9 @@ async function start(jobId: string, typed: string, resume: boolean) {
       } else if (ev.type === 'result') {
         // rodada encerrada: fecha a entrada; o que chegar daqui em diante vai como continuação, quando ele sair
         closeLiveInput(jobId);
+        answeredAt.set(jobId, Date.now());
+        { const l = liveOf(jobId); l.current = null; l.answeredAt = now(); stepIds.delete(jobId); sendLive(office.id, jobId); }
+        setTimeout(() => flushIfLingering(jobId), LINGER_MS + 1000).unref?.();
         finalText = String(ev.result ?? '');
         isError = !!ev.is_error;
         const prev = one<AgentJob>('SELECT cost_usd FROM jobs WHERE id = ?', jobId);
@@ -612,6 +699,8 @@ async function start(jobId: string, typed: string, resume: boolean) {
 
   child.on('close', (code) => {
     liveInput.delete(jobId);
+    answeredAt.delete(jobId);
+    liveClosed(office.id, jobId);
     running.delete(jobId);
     jobTokens.delete(jobId);
     releaseBrowser(jobId);
@@ -735,3 +824,6 @@ export function recoverJobs() {
   for (const a of all<AgentProfile>("SELECT * FROM agents WHERE status = 'trabalhando'")) update('agents', a.id, { status: 'livre' });
   pump();
 }
+
+// o segundo plano usa a vez do render e entrega o resultado na conversa, como uma novidade que acorda o funcionário
+wireBackground({ takeRender, releaseRender, deliver: (jobId, text, display) => deliverToJob(jobId, text, display, undefined, { wake: true }) });

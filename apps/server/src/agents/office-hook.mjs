@@ -16,6 +16,23 @@ export const RENDER_RE = /\b(ffmpeg|whisper|faster[-_]whisper|remotion|hyperfram
 /** Vídeo ou imagem citado no comando, na saída dele ou no arquivo aberto: vai para a prévia ao vivo do estúdio. */
 export const MEDIA_RE = /\.(mp4|mov|m4v|webm|png|jpe?g|webp)(?![a-z])/i;
 
+/**
+ * Espera e segundo plano dentro da sessão seguram a conversa: o funcionário responde, mas o processo fica aberto até o
+ * comando acabar, e as mensagens da pessoa esperam junto (07/12/2026: 2h47 sem resposta). Comando demorado vai para o
+ * Office (segundo_plano_iniciar), que mostra o progresso e acorda o funcionário no fim. Devolve o motivo, ou null.
+ */
+export function blockReason(tool, input = {}) {
+  const how = 'Rode pelo Office com a ferramenta segundo_plano_iniciar (comando, pasta, título), diga à pessoa o que está rodando e encerre a sua parte: o progresso aparece na conversa e o resultado chega aqui quando terminar.';
+  if (tool === 'Monitor') return `Monitor não é usado aqui: ele segura a conversa. ${how}`;
+  if (tool !== 'Bash') return null;
+  if (input.run_in_background === true) return `Comando em segundo plano dentro da conversa trava as mensagens da pessoa. ${how}`;
+  const command = String(input.command ?? '');
+  if (/\b(until|while)\b[\s\S]*\bsleep\b/.test(command)) return `Espera em laço (until/while com sleep) deixa a pessoa sem notícia. ${how} Para ver um que já roda: segundo_plano_ver.`;
+  const long = [...command.matchAll(/\bsleep\s+(\d+)/g)].some((m) => Number(m[1]) > 120);
+  if (long) return `Espera longa com sleep deixa a pessoa sem notícia. ${how}`;
+  return null;
+}
+
 async function call(tool, body = {}) {
   const res = await fetch(`${API}/api/agente/${tool}`, {
     method: 'POST',
@@ -45,6 +62,11 @@ async function readEvent() {
 // nos testes o arquivo só é importado (para conferir o RENDER_RE), sem ler o stdin
 if (!process.env.OFFICE_HOOK_TEST) {
   const ev = await readEvent();
+  const why = ev.hook_event_name === 'PostToolUse' ? null : blockReason(String(ev.tool_name ?? ''), ev.tool_input ?? {});
+  if (why) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }));
+    process.exit(0);
+  }
   if (API && TOKEN) {
     const tool = String(ev.tool_name ?? '');
     const post = ev.hook_event_name === 'PostToolUse';

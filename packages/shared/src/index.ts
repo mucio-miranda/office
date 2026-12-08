@@ -727,6 +727,41 @@ export interface JobMessage {
   createdAt: string;
 }
 
+/** Um passo do funcionário visto ao vivo, como no terminal: o comando, quanto tempo levou e o fim da saída. */
+export interface LiveStep {
+  text: string;
+  startedAt: string;
+  ms?: number;
+  ok?: boolean;
+  output?: string;
+}
+
+/** O que o funcionário está fazendo agora. `answeredAt`: respondeu, mas o processo ainda não fechou. */
+export interface JobLive {
+  current: LiveStep | null;
+  recent: LiveStep[];
+  answeredAt?: string | null;
+}
+
+/** Comando longo que o Office roda fora da conversa do funcionário e que sobrevive ao fim da parte dele. */
+export interface BgTask {
+  id: ID;
+  jobId: ID;
+  title: string;
+  command: string;
+  cwd: string;
+  log: string;
+  status: 'esperando' | 'rodando' | 'concluido' | 'erro' | 'parado';
+  startedAt: string;
+  endedAt?: string | null;
+  code?: number | null;
+  /** 0 a 1, quando a saída diz quanto falta (percentual, N/M, quadros). */
+  progress?: number | null;
+  /** O último trecho de progresso lido, como "180/285 quadros". */
+  progressText?: string | null;
+  tail: string[];
+}
+
 /** Uma sessão do Claude Code na pasta do cliente: aberta pelo Office ou no terminal. */
 export interface ClientSession {
   id: string;
@@ -810,6 +845,10 @@ export type ServerMsg =
   | { t: 'notice'; text: string; demandId?: ID; agentId?: ID }
   | { t: 'job'; job: AgentJob }
   | { t: 'jobMessage'; message: JobMessage }
+  /** O que o funcionário está fazendo agora (passo atual com relógio e saída dos últimos passos). Só na memória. */
+  | { t: 'jobLive'; jobId: ID; live: JobLive }
+  /** Comando longo que o Office roda fora da conversa (render, fila de bases), com progresso. */
+  | { t: 'bgTask'; task: BgTask }
   /** Progresso de render; `preview` = prévia rápida (não muda o status da timeline). */
   | { t: 'render'; timelineId: ID; progress: number; status: 'rodando' | 'concluido' | 'erro'; output?: string; error?: string; preview?: boolean };
 

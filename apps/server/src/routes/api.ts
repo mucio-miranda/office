@@ -21,7 +21,8 @@ import { disconnectUser, invalidate, onlineUsers, refreshPresence, sendToUsers }
 import { backupDir, lastBackupError, listBackups, runBackup } from '../backup.ts';
 import { config } from '../config.ts';
 import { loadTemplates } from '../agents/templates.ts';
-import { authorName, cancelJob, enqueueJob, followUpJob, jobForToken, releaseBrowser, releaseRender, replyToJob, takeBrowser, takeRender } from '../agents/runtime.ts';
+import { authorName, cancelJob, enqueueJob, followUpJob, jobForToken, jobLiveOf, releaseBrowser, releaseRender, replyToJob, takeBrowser, takeRender } from '../agents/runtime.ts';
+import { backgroundOf, backgroundOfJob, backgroundTask, describeTask, startBackground, stopBackground } from '../agents/background.ts';
 import { approveAndDeliver, deliverApproved, postPieces, postsOf, progress, refreshLinks, savePosts, type PostInput } from '../agents/calendar.ts';
 import { applySkillChange, proposeSkillChange, rejectSkillChange, skillChanges } from '../agents/curator.ts';
 import { commitAll, importSkills, pushSkills, setRemote, skillsDirOf, skillsState, startHistory } from '../agents/skillsRepo.ts';
@@ -259,6 +260,22 @@ export async function api(app: FastifyInstance) {
       const cwd = q.cwd || job.cwd || undefined;
       const files = [...mediaPaths(texto, cwd), ...(opened ? [] : mediaInDirs(texto, cwd, since))];
       return { ok: true, n: addPreviews(job.id, files, since) };
+    }
+    // comando demorado pelo Office: roda fora da sessão, mostra o progresso na conversa e acorda o funcionário no fim
+    if (job && tool === 'segundo_plano_iniciar') {
+      try {
+        const t = startBackground(job, (req.body ?? {}) as never);
+        return { ok: true, id: t.id, saida: t.log, texto: `Rodando em segundo plano (${t.status === 'esperando' ? 'esperando a vez do render' : 'começou'}): ${t.title}. A pessoa vê o progresso na conversa e o resultado chega aqui quando terminar. Diga a ela o que está rodando e encerre a sua parte agora, sem esperar.` };
+      } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+    }
+    if (job && tool === 'segundo_plano_ver') {
+      const id = String((req.body as { id?: string } | undefined)?.id ?? '');
+      const list = id ? [backgroundTask(id)].filter((t) => t?.jobId === job.id) : backgroundOfJob(job.id);
+      return { comandos: list.map((t) => describeTask(t!)) };
+    }
+    if (job && tool === 'segundo_plano_parar') {
+      const id = String((req.body as { id?: string } | undefined)?.id ?? '');
+      return stopBackground(id, job.id) ? { ok: true, texto: 'Parado.' } : reply.code(404).send({ error: 'Comando não encontrado nesta conversa, ou já terminou.' });
     }
     if (!job?.clientId) return reply.code(401).send({ error: 'Tarefa encerrada ou sem cliente.' });
     if (tool === 'pedir_comando') {
@@ -2093,6 +2110,26 @@ export async function api(app: FastifyInstance) {
       const file = previewFileOf(id, String((req.query as any).path ?? ''));
       if (!file) return reply.code(404).send({ error: 'Arquivo não encontrado' });
       return sendMedia(req, reply, file);
+    });
+    // ao vivo: o passo atual do funcionário e os comandos em segundo plano do escritório
+    r.get('/api/offices/:officeId/jobs/:id/ao-vivo', async (req, reply) => {
+      if (!requireMember(req, reply)) return;
+      const { officeId, id } = req.params as any;
+      if (!one('SELECT id FROM jobs WHERE id = ? AND office_id = ?', id, officeId)) return reply.code(404).send({ error: 'Tarefa não encontrada' });
+      return jobLiveOf(id);
+    });
+    r.get('/api/offices/:officeId/segundo-plano', async (req, reply) => {
+      if (!requireMember(req, reply)) return;
+      return backgroundOf((req.params as any).officeId).map((t) => ({ ...t, tail: t.tail.slice(-12) }));
+    });
+    r.post('/api/offices/:officeId/segundo-plano/:id/parar', async (req, reply) => {
+      if (!requireWorker(req, reply)) return;
+      const { officeId, id } = req.params as any;
+      const t = backgroundTask(id);
+      if (!t || !one('SELECT id FROM jobs WHERE id = ? AND office_id = ?', t.jobId, officeId)) return reply.code(404).send({ error: 'Comando não encontrado' });
+      if (!stopBackground(id)) return reply.code(409).send({ error: 'Esse comando já terminou.' });
+      logActivity(officeId, `user:${req.user.id}`, 'parou comando em segundo plano', t.title);
+      return { ok: true };
     });
     // comentário de quem assiste: entra no próximo passo do funcionário, sem parar o que ele está fazendo
     r.post('/api/offices/:officeId/jobs/:id/comentar', async (req, reply) => {

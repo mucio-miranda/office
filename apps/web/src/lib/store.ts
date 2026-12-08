@@ -1,7 +1,7 @@
 import { canSeeFinance, type ClaudeLimit, type ContentPost, type DirectMessage, type HelperRequest, type Worker } from '@office/shared';
 import { create } from 'zustand';
 import type {
-  AgentJob, AgentProfile, CalendarEvent, Client, ClientMsg, CustomRoom, DecorItem, Demand, JobMessage, LiveSession, Member, Office, Presence, RoomId, ServerMsg, ToolInfo, Transaction, User, Vec2, WallType,
+  AgentJob, AgentProfile, BgTask, CalendarEvent, Client, ClientMsg, CustomRoom, DecorItem, Demand, JobLive, JobMessage, LiveSession, Member, Office, Presence, RoomId, ServerMsg, ToolInfo, Transaction, User, Vec2, WallType,
 } from '@office/shared';
 import { api, getToken, setToken } from './api';
 import { desktop } from './desktop';
@@ -42,6 +42,10 @@ interface State {
   renders: Record<string, RenderState>;
   /** Prévias rápidas por timeline (não mexem no status do render final). */
   previews: Record<string, RenderState>;
+  /** O que cada funcionário está fazendo agora (passo atual e saída dos últimos), por tarefa. */
+  jobLive: Record<string, JobLive>;
+  /** Comandos longos que o Office roda fora das conversas (render, fila de bases), por id. */
+  bgTasks: Record<string, BgTask>;
   /** Decoração do mapa salva no servidor (null = a padrão). */
   layout: DecorItem[] | null;
   /** Salas criadas neste escritório. */
@@ -108,7 +112,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useStore = create<State>((set, get) => ({
   user: null, offices: [], office: null, members: [],
-  demands: [], events: [], transactions: [], posts: [], clients: [], agents: [], workers: [], helpers: [], jobs: [], messages: {}, timelines: [], tools: [], live: [], renders: {}, previews: {}, layout: null, rooms: [], walls: {}, limite: {}, baseRooms: [], mapRev: 0, monthsRev: 0,
+  demands: [], events: [], transactions: [], posts: [], clients: [], agents: [], workers: [], helpers: [], jobs: [], messages: {}, timelines: [], tools: [], live: [], renders: {}, previews: {}, jobLive: {}, bgTasks: {}, layout: null, rooms: [], walls: {}, limite: {}, baseRooms: [], mapRev: 0, monthsRev: 0,
   presences: {}, chat: [], emotes: {}, dms: {}, dmUnread: {},
   panel: null, panelArg: null, newDemand: null, teleport: null, myRoom: 'recepcao', toast: null,
   drone: false, droneDragging: false, camDetached: false, tour: null,
@@ -367,6 +371,12 @@ function handle(m: ServerMsg) {
       }
       break;
     }
+    case 'jobLive':
+      useStore.setState((st) => ({ jobLive: { ...st.jobLive, [m.jobId]: m.live } }));
+      break;
+    case 'bgTask':
+      useStore.setState((st) => ({ bgTasks: { ...st.bgTasks, [m.task.id]: m.task } }));
+      break;
     case 'jobMessage':
       useStore.setState((st) => ({
         messages: st.messages[m.message.jobId] ? { ...st.messages, [m.message.jobId]: [...st.messages[m.message.jobId], m.message] } : st.messages,

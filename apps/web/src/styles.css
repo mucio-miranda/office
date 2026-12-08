@@ -1733,3 +1733,27 @@ body { cursor: var(--cur-arrow), default; }
 .review-slide .review-img { width: fit-content; max-width: 100%; margin: 0 auto; }
 .review-slide .review-img img { width: auto; max-width: 100%; max-height: 58vh; }
 .review-slide .review-file video { max-height: 58vh; }
+
+/* painel ao vivo da conversa: o passo atual, a saída dos últimos e os comandos em segundo plano, como no terminal */
+.live-panel { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.live-head { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); }
+.live-step { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 10px; border-radius: var(--radius); background: var(--muted); border-left: 2px solid var(--running); font-size: 12px; min-width: 0; }
+.live-step .truncate { min-width: 0; }
+.live-step.stale { border-left-color: var(--waiting); }
+.live-stale { display: flex; align-items: center; gap: 6px; color: var(--waiting); flex-wrap: wrap; }
+.live-recent summary { cursor: pointer; color: var(--muted-foreground); }
+.live-recent[open] summary { margin-bottom: 4px; }
+.live-done { padding: 4px 0 4px 10px; border-left: 2px solid var(--border); }
+.live-done-line { display: flex; align-items: center; gap: 6px; font-size: 11px; min-width: 0; }
+.live-done-line .truncate { flex: 1; min-width: 0; }
+.live-done-line .err { color: var(--error); }
+.live-done pre, .bg-out pre { margin: 4px 0 0; padding: 6px 8px; max-height: 180px; overflow: auto; font: 11px/1.45 var(--mono); background: var(--muted-2); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bg-task { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.bg-task-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bg-task-head b { flex: 1; min-width: 0; font-weight: 600; font-size: 12.5px; }
+.bg-bar { height: 4px; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.bg-bar i { display: block; height: 100%; background: var(--running); transition: width 0.6s ease; }
+.bg-bar.indeterminate i { width: 30%; animation: bg-slide 1.6s ease-in-out infinite; }
+@keyframes bg-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .bg-bar.indeterminate i { animation: none; width: 100%; opacity: 0.35; } }
+.bg-out summary { cursor: pointer; color: var(--muted-foreground); }

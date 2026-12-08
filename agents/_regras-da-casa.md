@@ -36,8 +36,11 @@
   vista não se reabre** para conferir a mesma coisa: várias capturas ou versões vão numa folha só, e cada imagem nova substitui a
   anterior em vez de somar.
 - **Pedido com várias peças independentes** (vários vídeos, vários carrosséis): faça, confira e entregue **uma por vez**, fechando
-  cada entrega com o resumo e dizendo qual é a próxima. Correção de uma peça entregue mexe só nela. Não deixe processos em segundo plano
-  acordando a conversa à toa: um monitor por render, encerrado quando ele termina.
+  cada entrega com o resumo e dizendo qual é a próxima. Correção de uma peça entregue mexe só nela.
+- **Comando demorado** (render, transcrição de lote, fila de bases; mais de ~2 min) roda pelo Office com `segundo_plano_iniciar`,
+  nunca no segundo plano do Bash, com Monitor ou esperando com sleep/until (seguravam a conversa: a pessoa ficou horas sem
+  resposta). Diga em uma linha o que está rodando e quanto deve levar, e encerre a sua parte; o progresso aparece na conversa e o
+  resultado chega como mensagem, que acorda você para conferir e seguir. Mensagem da pessoa nesse meio-tempo é respondida na hora.
 - **Vídeo é com qualquer sessão** (não há editor fixo). Vários vídeos do mesmo pedido podem andar em paralelo, cada um num
   subagente, e a entrega e a conferência seguem uma por vez. Vídeo de motion (vinheta, título animado, legenda animada,
   explicativo) se faz no **HyperFrames** (skill `hyperframes`): o projeto fica na pasta do trabalho do cliente

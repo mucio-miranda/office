@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { HelperRequests } from './HelperRequests';
+import { LivePanel } from './LivePanel';
 import { ArrowUp, Check, ChevronDown, History, Reply, Sparkles, Square, SquareTerminal, Wrench } from 'lucide-react';
 import { desktop } from '../lib/desktop';
 import { LimitBadge } from './LimitBadge';
@@ -297,7 +298,10 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
           </div>
         )}
         {blocks.map((b, i) => <Fragment key={i}>{block(b, i)}</Fragment>)}
-        {running && <div className="typing st-trabalhando"><span className="status-dot" />{worker?.name ?? 'O funcionário'} {active?.status === 'fila' ? 'está na fila' : 'está trabalhando'}…</div>}
+        {!view && (
+          <LivePanel jobIds={mine.map((j) => j.id)} active={active} name={worker?.name ?? 'O funcionário'} base={base} canAct={!guest}
+            onAsk={() => api(`${base}/clients/${c.id}/conversa`, { body: { text: 'O que você está fazendo agora e quanto falta? Responda em uma linha e continue.', newRequest: false, interrupt: false, workerId: session?.id ?? null } }).then(() => notify('Perguntei. A resposta entra quando ele terminar o passo atual.')).catch((x) => notify((x as Error).message))} />
+        )}
       </div>
       {quote && !view && !guest && (
         <button type="button" className="quote-reply" style={{ left: quote.x, top: quote.y }} onMouseDown={(e) => e.preventDefault()} onClick={replyTo}>
