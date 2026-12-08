@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config.ts';
 
@@ -14,15 +15,19 @@ export const RAW = /\.(arw|srf|sr2|cr2|cr3|nef|nrw|dng|raf|orf|rw2|pef|srw)$/i;
 const MIN_JPEG = 20 * 1024;
 const FFMPEG = process.env.FFMPEG_BIN || 'ffmpeg';
 
-/** Fim de um JPEG que começa em `start` (percorre os segmentos; dentro da imagem, procura o próximo marcador). */
-function jpegEnd(buf: Buffer, start: number): number | null {
+/**
+ * Fim de um JPEG que começa em `start` (percorre os segmentos; dentro da imagem, procura o próximo marcador).
+ * 'cut' quando o pedaço lido do arquivo acabou antes do fim do JPEG.
+ */
+function jpegEnd(buf: Buffer, start: number): number | null | 'cut' {
   let p = start + 2;
-  while (p + 4 <= buf.length) {
+  while (p + 2 <= buf.length) {
     if (buf[p] !== 0xff) return null;
     const m = buf[p + 1];
     if (m === 0xff) { p++; continue; }
     if (m === 0xd9) return p + 2;
     if ((m >= 0xd0 && m <= 0xd7) || m === 0x01) { p += 2; continue; }
+    if (p + 4 > buf.length) break;
     const len = buf.readUInt16BE(p + 2);
     if (len < 2) return null;
     p += 2 + len;
@@ -31,20 +36,43 @@ function jpegEnd(buf: Buffer, start: number): number | null {
       while (p + 1 < buf.length && !(buf[p] === 0xff && buf[p + 1] !== 0x00 && !(buf[p + 1] >= 0xd0 && buf[p + 1] <= 0xd7))) p++;
     }
   }
-  return null;
+  return 'cut';
 }
 
-/** A maior prévia JPEG completa dentro do arquivo. */
-export function largestJpeg(buf: Buffer): Buffer | null {
+/** A maior prévia JPEG completa no pedaço lido; `cut` avisa que uma prévia começou e o pedaço acabou antes dela. */
+export function findPreview(buf: Buffer): { jpg: Buffer | null; cut: boolean } {
   let best: [number, number] | null = null;
+  let cut = false;
   let i = buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
   while (i >= 0) {
     const end = jpegEnd(buf, i);
+    if (end === 'cut') { cut = true; break; }
     if (end && end - i >= MIN_JPEG && (!best || end - i > best[1] - best[0])) best = [i, end];
     // a próxima procura começa depois deste JPEG inteiro (as miniaturas dentro dele não interessam)
     i = buf.indexOf(Buffer.from([0xff, 0xd8, 0xff]), end && end - i >= MIN_JPEG ? end : i + 3);
   }
-  return best ? buf.subarray(best[0], best[1]) : null;
+  return { jpg: best ? buf.subarray(best[0], best[1]) : null, cut };
+}
+
+/** A maior prévia JPEG completa dentro do arquivo. */
+export const largestJpeg = (buf: Buffer): Buffer | null => findPreview(buf).jpg;
+
+/**
+ * Na Sony (e na maioria das câmeras) a prévia fica no começo do arquivo: lê só os primeiros MB, sem esperar o Drive
+ * baixar os 25 MB do RAW. Só lê o arquivo inteiro se a prévia não estiver ali (CR3 e outros que a guardam no fim).
+ */
+const HEAD = 3 * 1024 * 1024;
+async function readPreview(file: string, size: number): Promise<{ jpg: Buffer | null; head: Buffer }> {
+  const fh = await open(file, 'r');
+  let head: Buffer;
+  try {
+    const b = Buffer.alloc(Math.min(HEAD, size));
+    const { bytesRead } = await fh.read(b, 0, b.length, 0);
+    head = b.subarray(0, bytesRead);
+  } finally { await fh.close(); }
+  const first = findPreview(head);
+  if (head.length >= size || (first.jpg && !first.cut)) return { jpg: first.jpg, head };
+  return { jpg: findPreview(await readFile(file)).jpg, head };
 }
 
 /** Orientação (tag 0x0112 do primeiro IFD) dos RAW que são TIFF por dentro (ARW, CR2, NEF, DNG...). 1 = normal. */
@@ -77,13 +105,13 @@ export function rawPreview(file: string): Promise<string | null> {
   if (existsSync(out)) return Promise.resolve(out);
   const running = pending.get(out);
   if (running) return running;
-  const job = new Promise<string | null>((resolve) => {
+  const job = new Promise<string | null>(async (resolve) => {
     try {
-      const buf = readFileSync(file);
-      const jpg = largestJpeg(buf);
+      // leitura assíncrona: enquanto o Drive entrega o RAW, o servidor segue atendendo o resto
+      const { jpg, head } = await readPreview(file, st.size);
       if (!jpg) { resolve(null); return; }
       mkdirSync(dir, { recursive: true });
-      const rot = ROTATE[tiffOrientation(buf)];
+      const rot = ROTATE[tiffOrientation(head)];
       if (!rot) { writeFileSync(out, jpg); resolve(out); return; }
       const raw = `${out}.raw.jpg`;
       writeFileSync(raw, jpg);

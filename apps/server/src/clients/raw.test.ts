@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { largestJpeg, tiffOrientation } from './raw.ts';
+import { findPreview, largestJpeg, tiffOrientation } from './raw.ts';
 
 /** JPEG mínimo: SOI, APP0, SOS e dados (sem FF solto) até o EOI. */
 const jpeg = (size: number) => Buffer.concat([
@@ -27,4 +27,13 @@ test('RAW: pega a maior prévia JPEG de dentro do arquivo e lê a orientação',
   assert.equal(tiffOrientation(raw), 6);
   assert.equal(tiffOrientation(Buffer.from('nada aqui')), 1);
   assert.equal(largestJpeg(Buffer.alloc(1000)), null);
+});
+
+test('RAW: pedaço do começo do arquivo avisa quando a prévia ficou cortada', () => {
+  const big = jpeg(90_000);
+  const raw = Buffer.concat([tiff(1), Buffer.alloc(100), jpeg(30_000), Buffer.alloc(70), big]);
+  assert.equal(findPreview(raw).cut, false);
+  const head = findPreview(raw.subarray(0, raw.length - 40_000));
+  assert.equal(head.cut, true);
+  assert.equal(head.jpg?.length, 30_000 + 16);
 });
