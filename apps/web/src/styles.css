@@ -1737,9 +1737,9 @@ body { cursor: var(--cur-arrow), default; }
 /* painel ao vivo da conversa: o passo atual, a saída dos últimos e os comandos em segundo plano, como no terminal */
 .live-panel { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .live-head { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); }
-.live-step { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 10px; border-radius: var(--radius); background: var(--muted); border-left: 2px solid var(--running); font-size: 12px; min-width: 0; }
+.live-step { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 10px; border-radius: var(--radius); background: var(--muted); border: 1px solid color-mix(in srgb, var(--running) 35%, transparent); font-size: 12px; min-width: 0; }
 .live-step .truncate { min-width: 0; }
-.live-step.stale { border-left-color: var(--waiting); }
+.live-step.stale { border-color: color-mix(in srgb, var(--waiting) 55%, transparent); }
 .live-stale { display: flex; align-items: center; gap: 6px; color: var(--waiting); flex-wrap: wrap; }
 .live-recent summary { cursor: pointer; color: var(--muted-foreground); }
 .live-recent[open] summary { margin-bottom: 4px; }
