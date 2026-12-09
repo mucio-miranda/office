@@ -2,8 +2,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Vector3 } from 'three';
 import { useStore } from '../lib/store';
 import { useWorldStyle } from '../lib/theme';
-import { isWorkerVisible, mapWorkers } from '@office/shared';
-import { DESKS, FURNITURE, OBJECT_TAG, ROOMS, isFixedAgent, roomAt } from './layout';
+import { mapWorkers } from '@office/shared';
+import { FURNITURE, OBJECT_TAG, ROOMS, isFixedAgent, roomAt } from './layout';
 import { workerPhase } from './npc';
 import { busyState, useLabelMode, useOnlyWorking } from './view';
 
