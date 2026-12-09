@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Film, FolderOpen, Image, Maximize2, Music, PenLine, X } from 'lucide-react';
 import type { Client } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
 import { desktop } from '../lib/desktop';
@@ -34,10 +35,13 @@ function KindIcon({ kind, size = 14 }: { kind: Kind; size?: number }) {
 }
 
 export function Archive() {
-  const { clients, panelArg } = useStore();
+  const { clients } = useStore();
+  const { panelArg, active: onTab } = usePage();
   const active = clients.filter((c) => c.status !== 'encerrado');
   const [sel, setSel] = useState<string | null>(panelArg);
   useEffect(() => { if (panelArg) setSel(panelArg); }, [panelArg]);
+  // cliente escolhido aqui dentro vira o da aba (o nome da aba acompanha)
+  useEffect(() => { if (onTab && sel && sel !== panelArg) useStore.setState({ panelArg: sel }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const current = clients.find((c) => c.id === sel) ?? active[0] ?? clients[0];
   return (
     <div className="archive-page">

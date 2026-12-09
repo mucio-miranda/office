@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, ArrowUp, Check, ChevronDown, ClipboardList, Copy, Navigation, Plus, Square, Wrench } from 'lucide-react';
 import type { AgentJob } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { useDraft } from '../lib/draft';
 import { api } from '../lib/api';
@@ -15,7 +16,8 @@ const STATUS_LABEL: Record<AgentJob['status'], string> = {
 };
 
 export function AgentPanel() {
-  const { agents, jobs, messages, panelArg, office, demands, loadMessages, user, live } = useStore();
+  const { agents, jobs, messages, office, demands, loadMessages, user, live } = useStore();
+  const { panelArg } = usePage();
   const attach = useAttach(office!.id, (paths) => setText((t) => withPaths(t, paths)), (m) => useStore.getState().notify(m));
   const agent = agents.find((a) => a.id === panelArg) ?? agents[0];
   const allMine = jobs.filter((j) => j.agentId === agent?.id);

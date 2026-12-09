@@ -3,6 +3,7 @@ import { ChevronRight, Copy, ExternalLink, FileText, Film, Folder, FolderOpen, I
 import { canWork } from '@office/shared';
 import type { Client } from '@office/shared';
 import { useStore } from '../lib/store';
+import { usePage } from '../lib/page';
 import { api } from '../lib/api';
 import { desktop } from '../lib/desktop';
 import { Preview, type IndexedFile } from './Archive';
@@ -103,8 +104,9 @@ export function ClientDrive({ c }: { c: Client }) {
     const next = files[i + n];
     if (next) setOpen(next);
   };
+  const { active } = usePage();
   useEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const key = (ev: KeyboardEvent) => {
       if (viewer !== null || (ev.target as HTMLElement)?.closest('input, textarea')) return;
       if (ev.key === 'ArrowRight') step(1);

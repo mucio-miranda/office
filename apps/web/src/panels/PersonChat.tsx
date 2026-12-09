@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Navigation, Video } from 'lucide-react';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { useDraft } from '../lib/draft';
 import { goToPerson } from '../office/World';
@@ -10,7 +11,8 @@ import { ROOMS } from '../office/layout';
  * lugar), como está no roadmap.
  */
 export function PersonChat() {
-  const { panelArg, members, presences, user, dms, loadDm, sendDm, markDmRead } = useStore();
+  const { members, presences, user, dms, loadDm, sendDm, markDmRead } = useStore();
+  const { panelArg, active } = usePage();
   const person = members.find((m) => m.id === panelArg);
   const list = dms[panelArg ?? ''];
   const [text, setText] = useDraft(`pessoa:${panelArg ?? ''}`);
@@ -18,7 +20,7 @@ export function PersonChat() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (panelArg) loadDm(panelArg); }, [panelArg]); // eslint-disable-line react-hooks/exhaustive-deps
   // aberta, a conversa fica lida: inclusive o que chega enquanto ela está na tela
-  useEffect(() => { if (panelArg && list) markDmRead(panelArg); }, [panelArg, list?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (panelArg && list && active) markDmRead(panelArg); }, [panelArg, list?.length, active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight); }, [list?.length]);
 
   if (!person) return <div className="empty"><p>Essa pessoa não está neste escritório.</p></div>;

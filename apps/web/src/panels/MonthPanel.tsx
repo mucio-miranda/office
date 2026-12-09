@@ -4,6 +4,7 @@ import {
   CHECK_STATE_LABEL, MONTH_STEPS, MONTH_STEP_LABEL, POST_FORMAT_LABEL, canWork,
   type CheckState, type ContentPost, type MonthPiece, type MonthRow, type MonthStep, type RenamePlan,
 } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import { usePersisted } from '../lib/persisted';
@@ -43,7 +44,8 @@ function suggested(step: MonthStep, r: MonthRow): CheckState | null {
 }
 
 export function MonthPanel() {
-  const { office, monthsRev, notify, panelArg } = useStore();
+  const { office, monthsRev, notify } = useStore();
+  const { panelArg } = usePage();
   const [cursor, setCursor] = useState(() => { const d = new Date(); d.setDate(1); return d; });
   const [data, setData] = useState<{ squads: { id: string; nome: string }[]; rows: MonthRow[] } | null>(null);
   const [squad, setSquad] = usePersisted<string>('office.mes.squad', '');

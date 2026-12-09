@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, FolderOpen, Image as ImageIcon, X } from 'lucide-react';
 import { useStore } from './store';
+import { usePage } from './page';
 import { api, mediaUrl } from './api';
 import { desktop } from './desktop';
 import { ZoomImage } from './ZoomImage';
@@ -16,10 +17,12 @@ const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 export function MediaViewer({ files, title, start = 0, onClose, onChange }: { files: string[]; title: string; start?: number; onClose: () => void; onChange?: (i: number) => void }) {
   const { office, notify } = useStore();
+  const { active } = usePage();
   const [i, setI] = useState(Math.min(start, Math.max(0, files.length - 1)));
   const file = files[i];
   useEffect(() => { onChange?.(i); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (!active) return;
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); }
       if (e.key === 'ArrowRight') setI((n) => Math.min(files.length - 1, n + 1));
@@ -27,7 +30,7 @@ export function MediaViewer({ files, title, start = 0, onClose, onChange }: { fi
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [files.length, onClose]);
+  }, [files.length, onClose, active]);
   const link = async () => {
     try { return await api<{ link: string | null; motivo?: string | null }>(`/api/offices/${office!.id}/link?path=${encodeURIComponent(file)}`); } catch (e) { return { link: null, motivo: (e as Error).message }; }
   };

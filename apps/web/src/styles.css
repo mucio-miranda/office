@@ -251,6 +251,29 @@ hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .page-head .crumbs b { color: var(--foreground); }
 .page-body { flex: 1; overflow: auto; padding: 24px; position: relative; z-index: 5; background: var(--background); }
 .page-body.flush { padding: 0; overflow: hidden; }
+/* aba de fora: continua montada (rolagem e estado guardados), escondida e sem receber clique */
+.page-body.tab-hidden { visibility: hidden; pointer-events: none; }
+
+/* ---------- abas, como no navegador ---------- */
+.tabbar { height: 38px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; background: var(--sidebar); border-bottom: 1px solid var(--border); position: relative; z-index: 6; overflow-x: auto; scrollbar-width: none; }
+.tabbar::-webkit-scrollbar { display: none; }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; height: 31px; min-width: 0; flex: 0 1 200px; padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: none; border-radius: var(--radius) var(--radius) 0 0; color: var(--muted-foreground); font-size: 12.5px; cursor: pointer; user-select: none; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.tab:hover { background: var(--accent); color: var(--foreground); }
+.tab.active { background: var(--background); color: var(--foreground); border-color: var(--border); margin-bottom: -1px; height: 32px; }
+.tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.tab.drop { box-shadow: inset 2px 0 0 var(--running); }
+.tab-icon { flex: none; opacity: 0.8; }
+.tab-label { flex: 1; min-width: 0; }
+.tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--running); }
+.tab-dot.alert { background: var(--waiting); }
+.tab-dot.busy { background: transparent; border: 1.5px solid var(--running); border-right-color: transparent; animation: tab-spin 900ms linear infinite; }
+@keyframes tab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tab-dot.busy { animation: none; border-right-color: var(--running); } }
+.tab-close { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: 4px; background: transparent; color: inherit; opacity: 0; cursor: pointer; }
+.tab:hover .tab-close, .tab.active .tab-close, .tab-close:focus-visible { opacity: 0.7; }
+.tab-close:hover { opacity: 1; background: var(--border); }
+.tab-new { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 0 2px 2px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.tab-new:hover { background: var(--accent); color: var(--foreground); }
 .world-page { flex: 1; position: relative; }
 
 /* ---------- mundo 3D e sobreposições ---------- */

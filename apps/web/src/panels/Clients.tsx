@@ -4,6 +4,7 @@ import { canSeeFinance, canWork } from '@office/shared';
 import { useEffect, useState } from 'react';
 import { Archive as ArchiveIcon, Bot, ChevronRight, FolderInput, FolderOpen, FolderPlus, History, PanelLeftClose, Pencil, PanelLeftOpen, Plus, Settings2, Sparkles, Terminal, Users, X } from 'lucide-react';
 import { BRIEFING_FIELDS, type Briefing, type Client, type ClientSession, type Worker } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, brl, parseMoney } from '../lib/api';
 import { PathField } from '../lib/PathPicker';
@@ -19,13 +20,16 @@ import { usePersisted } from '../lib/persisted';
  * índice dos arquivos da pasta e as demandas do cliente com a esteira.
  */
 export function Clients() {
-  const { clients, panelArg, office, jobs } = useStore();
+  const { clients, office, jobs } = useStore();
+  const { panelArg, active: onTab } = usePage();
   const working = new Set(jobs.filter((j) => j.status === 'rodando' || j.status === 'fila').map((j) => j.clientId));
   const [sel, setSel] = useState<string | null>(panelArg ?? null);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [sq, setSq] = useState<SquadInfo>({ squads: [], byClient: {} });
   useEffect(() => { if (panelArg) setSel(panelArg); }, [panelArg]);
+  // cliente escolhido aqui dentro vira o da aba (o nome da aba acompanha)
+  useEffect(() => { if (onTab && sel && sel !== panelArg) useStore.setState({ panelArg: sel }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const sig = clients.map((c) => `${c.id}:${c.folder}:${c.name}`).join('|');
   useEffect(() => {
     if (office) api<SquadInfo>(`/api/offices/${office.id}/squads`).then(setSq).catch(() => setSq({ squads: [], byClient: {} }));

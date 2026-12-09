@@ -3,4 +3,4 @@
  * Com uma delas visível, as letras não são atalho de navegação: quem digita fora da caixa quer escrever na conversa.
  */
 export const visibleChatBox = (): HTMLTextAreaElement | null =>
-  [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-chat]')].find((t) => t.offsetParent !== null) ?? null;
+  [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-chat]')].find((t) => t.offsetParent !== null && !t.closest('[inert]')) ?? null;

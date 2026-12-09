@@ -18,6 +18,7 @@ import { PadPicker, usePadPicker } from './lib/PadPicker';
 import { Tour, startTour, tourSeen } from './office/Tour';
 import { HUMAN_DESKS, ROOMS, BOUNDS, isFixedAgent, roomCenter } from './office/layout';
 import { Pages, PAGE_TITLE } from './panels/Panels';
+import { TabBar, linkProps } from './TabBar';
 import { ThemeToggle } from './lib/ui';
 import { DecorUI, enterDecorate } from './office/decor/DecorUI';
 import { canDecorate, setEditing, useDecor } from './office/decor/state';
@@ -231,6 +232,7 @@ export function OfficeView() {
     <div className={`shell ${navOpen ? 'nav-open' : ''} ${navCollapsed ? 'nav-collapsed' : ''}`}>
       <Sidebar onNavigate={() => setNavOpen(false)} onSearch={() => setPalette(true)} />
       <main className="main">
+        <TabBar />
         <header className="page-head">
           <button className="icon menu-btn" onClick={() => setNavOpen((v) => !v)} aria-label="Menu"><Menu size={16} /></button>
           <button className="icon nav-toggle" onClick={() => setNavCollapsed(!navCollapsed)} aria-label={navCollapsed ? 'Expandir a barra lateral' : 'Recolher a barra lateral'} title={`${navCollapsed ? 'Expandir' : 'Recolher'} a barra lateral (Ctrl+B)`}>
@@ -268,7 +270,7 @@ export function OfficeView() {
               </>
             )}
           </div>
-          {!inWorld && <Pages />}
+          <Pages />
           {!inWorld && !flush && <MiniMap floating />}
           {!inWorld && flush && peek && <MiniMap floating onClose={() => setPeek(false)} />}
         </div>
@@ -319,7 +321,7 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: (
   // o que está parado esperando uma pessoa: decisão pedida no meio ou aprovação
   const deskCount = demands.filter((d) => jobs.some((j) => j.demandId === d.id && j.status === 'aguardando') || (d.stage === 'aprovacao' && d.status === 'aprovacao' && !jobs.some((j) => j.demandId === d.id && ['fila', 'rodando'].includes(j.status)))).length;
   const waiting = jobs.filter((j) => j.status === 'aguardando').length;
-  const go = (id: PanelId, arg?: string) => { open(id, arg); onNavigate(); };
+  const go = (id: PanelId, arg?: string, newTab = false) => { open(id, arg, { newTab }); onNavigate(); };
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
@@ -335,7 +337,7 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: (
         </nav>
         <nav className="nav">
           {NAV.filter((n) => n.id !== 'financeiro' || canSeeFinance(office?.role)).map((n) => (
-            <button key={n.label} className={`nav-item ${panel === n.id ? 'active' : ''}`} onClick={() => go(n.id)} title={n.label}>
+            <button key={n.label} className={`nav-item ${panel === n.id ? 'active' : ''}`} {...linkProps((nt) => go(n.id, undefined, nt))} title={`${n.label} (Ctrl+clique: nova aba)`}>
               <n.icon size={16} /> {n.label}
               {n.id === 'demandas' && openCount > 0 && <span className="count">{openCount}</span>}
               {n.id === 'mesa' && deskCount > 0 && <span className="count">{deskCount}</span>}
@@ -418,7 +420,7 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
       {people.map((m) => {
         const pr = presences[m.id];
         return (
-          <button key={m.id} className={`nav-item agent-row person-row ${panel === 'pessoa' && panelArg === m.id ? 'active' : ''}`} onClick={() => { open('pessoa', m.id); onNavigate(); }} title={`Conversar com ${m.name}`}>
+          <button key={m.id} className={`nav-item agent-row person-row ${panel === 'pessoa' && panelArg === m.id ? 'active' : ''}`} {...linkProps((newTab) => { open('pessoa', m.id, { newTab }); onNavigate(); })} title={`Conversar com ${m.name}`}>
             <span className={`avatar ${pr ? `ps-${pr.status}` : 'ps-ausente'}`} style={{ background: m.color }}>{m.name[0]}<span className="status-dot" /></span>
             <div className="truncate"><span className="truncate">{m.name} <span className="who-badge human">Humano</span></span><small className="truncate">{pr ? ROOMS.find((r) => r.id === pr.room)?.label ?? 'Área externa' : 'fora'}</small></div>
             {dmUnread[m.id] ? <span className="count alert" title="Mensagens não lidas">{dmUnread[m.id]}</span> : null}
@@ -426,7 +428,7 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
         );
       })}
       {fixed.map((a) => (
-        <button key={a.id} className={`nav-item agent-row st-${a.status} ${panel === 'agente' && panelArg === a.id ? 'active' : ''}`} onClick={() => { open('agente', a.id); onNavigate(); }} title={`${a.name} · IA · ${a.role}`}>
+        <button key={a.id} className={`nav-item agent-row st-${a.status} ${panel === 'agente' && panelArg === a.id ? 'active' : ''}`} {...linkProps((newTab) => { open('agente', a.id, { newTab }); onNavigate(); })} title={`${a.name} · IA · ${a.role}`}>
           <span className="avatar" style={{ background: a.color }}>{a.name[0]}<span className="status-dot" /></span>
           <div className="truncate"><span className="truncate">{a.name} <span className="who-badge">IA</span></span><small className="truncate">{a.role}</small></div>
           {a.status === 'trabalhando' && <span className="count">trabalhando</span>}
@@ -437,7 +439,7 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
         const c = clients.find((x) => x.id === w.clientId);
         const st = w.state === 'copa' ? 'livre' : w.state;
         return (
-          <button key={w.id} className={`nav-item agent-row st-${st} ${panel === 'clientes' && panelArg === w.clientId ? 'active' : ''}`} onClick={() => { open('clientes', w.clientId); onNavigate(); }} title={`${w.name} · IA · ${c?.name ?? ''}${w.role === 'ajudante' ? ' (ajudante)' : ''}`}>
+          <button key={w.id} className={`nav-item agent-row st-${st} ${panel === 'clientes' && panelArg === w.clientId ? 'active' : ''}`} {...linkProps((newTab) => { open('clientes', w.clientId, { newTab }); onNavigate(); })} title={`${w.name} · IA · ${c?.name ?? ''}${w.role === 'ajudante' ? ' (ajudante)' : ''}`}>
             <span className="avatar" style={{ background: w.color }}>{w.name[0]}<span className="status-dot" /></span>
             <div className="truncate"><span className="truncate">{w.name} <span className="who-badge">IA</span></span><small className="truncate">{c?.name ?? '—'}{w.role === 'ajudante' ? ' · ajudante' : ''}</small></div>
             {w.state !== 'copa' && <span className={`count ${w.state === 'aguardando' ? 'alert' : ''}`}>{LABEL[w.state]}</span>}

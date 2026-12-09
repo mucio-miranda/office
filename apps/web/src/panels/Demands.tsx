@@ -2,6 +2,7 @@ import { PostProgress } from './CalendarPanel';
 import { useEffect, useState } from 'react';
 import { Bot, Check, Eye, Megaphone, Pause, Play, Plus, RotateCcw, Workflow, X } from 'lucide-react';
 import { isRetiredAgent, DEMAND_COLUMNS, DEMAND_COLUMN_LABEL, PROCESSES, STAGE_AGENT, STAGE_LABEL, processById, type Demand, type DemandKind, type DemandStatus, type Priority, type Stage } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, fmtDuration } from '../lib/api';
 import { DriveBox, PublishBox, ReviewDesk, versionsOf } from './ReviewDesk';
@@ -39,7 +40,8 @@ export function StageTrack({ d, compact = false }: { d: Demand; compact?: boolea
 const Prio = ({ p }: { p: Priority }) => <span className={`prio ${PRIO_LEVEL[p]}`} title={`Prioridade ${p}`}><i /><i /><i /></span>;
 
 export function Demands() {
-  const { demands, clients, agents, members, office, panelArg, notify } = useStore();
+  const { demands, clients, agents, members, office, notify } = useStore();
+  const { panelArg } = usePage();
   const [editing, setEditing] = useState<Partial<Demand> | null>(null);
   const [delegating, setDelegating] = useState<Demand | null>(null);
   const [filter, setFilter] = useState('');

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, FolderOpen, Link2, Plus, Search, Sparkles, Star, Trash2, X } from 'lucide-react';
 import type { MoodboardItem, MoodboardSummary, MoodboardTheme } from '@office/shared';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
 import { desktop } from '../lib/desktop';
@@ -40,7 +41,8 @@ function useBoardFonts(t: MoodboardTheme | undefined) {
 }
 
 export function Moodboard() {
-  const { office, panelArg, notify } = useStore();
+  const { office, notify } = useStore();
+  const { panelArg } = usePage();
   const [lists, setLists] = useState<Lists | null>(null);
   const [sel, setSel] = useState<string | null>(panelArg);
   const [board, setBoard] = useState<Board | null>(null);

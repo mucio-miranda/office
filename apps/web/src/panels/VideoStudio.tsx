@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TRANSITIONS, CAPTION_STYLES, Timeline as TimelineSchema, layout, clipDuration, type TimelineInput } from '@office/video-engine/schema';
+import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
 import { BrowseDialog } from '../lib/PathPicker';
@@ -29,7 +30,8 @@ const rid = () => Math.random().toString(36).slice(2, 8);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function VideoStudio() {
-  const { office, timelines, live, agents, jobs, clients, panelArg, workers } = useStore();
+  const { office, timelines, live, agents, jobs, clients, workers } = useStore();
+  const { panelArg } = usePage();
   // quem está editando vídeo agora: a TV mostra cada prévia que sai e deixa comentar no minuto
   const editors = new Set(agents.filter((a) => a.slug === 'editor-de-video').map((a) => a.id));
   // vídeo de cliente roda na sessão (sem editor fixo): vale a etapa de vídeo da esteira

@@ -3,6 +3,7 @@ import {
   Brain, Check, ChevronLeft, ChevronRight, Clock, Trash2, Copy, ExternalLink, FolderOpen, FolderPlus, LayoutGrid, Network, RefreshCw, Search, Sparkles, Unplug, X, Inbox,
 } from 'lucide-react';
 import { useStore } from '../lib/store';
+import { usePage } from '../lib/page';
 import { api } from '../lib/api';
 import { desktop } from '../lib/desktop';
 import { usePersisted } from '../lib/persisted';
@@ -268,6 +269,7 @@ function Empty({ onConnect }: { onConnect: () => void }) {
 /* ---------------- Triagem ---------------- */
 
 function Triagem({ ctx, queue }: { ctx: Ctx; queue: Note[] }) {
+  const { active } = usePage();
   // o que a IA já leu e preencheu vem primeiro, depois as mais novas
   const ordered = useMemo(() => [...queue].sort((a, b) => Number(b.comoUsar.length > 0) - Number(a.comoUsar.length > 0) || b.id.localeCompare(a.id, 'pt-BR', { numeric: true })), [queue]);
   const [pos, setPos] = useState(0);
@@ -295,9 +297,10 @@ function Triagem({ ctx, queue }: { ctx: Ctx; queue: Note[] }) {
       else return;
       e.preventDefault();
     };
+    if (!active) return;
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [act, ordered.length]);
+  }, [act, ordered.length, active]);
 
   if (!note) return <div className="cb-empty"><Check size={32} /><h2>Triagem em dia</h2><p className="muted">Nada esperando decisão com esses filtros.</p></div>;
   const color = ctx.colorOf(note);
@@ -364,7 +367,9 @@ function Triagem({ ctx, queue }: { ctx: Ctx; queue: Note[] }) {
 function Slides({ ctx, slides }: { ctx: Ctx; slides: string[] }) {
   const [i, setI] = useState(0);
   const go = useCallback((d: number) => setI((x) => Math.min(slides.length - 1, Math.max(0, x + d))), [slides.length]);
+  const { active } = usePage();
   useEffect(() => {
+    if (!active) return;
     const k = (e: KeyboardEvent) => {
       if (!e.shiftKey || (e.target as HTMLElement).closest('input, textarea, select')) return;
       if (e.key === 'ArrowRight') { e.preventDefault(); e.stopImmediatePropagation(); go(1); }
@@ -372,7 +377,7 @@ function Slides({ ctx, slides }: { ctx: Ctx; slides: string[] }) {
     };
     addEventListener('keydown', k, true);
     return () => removeEventListener('keydown', k, true);
-  }, [go]);
+  }, [go, active]);
   return (
     <div className="cb-slides">
       <img src={fileUrl(ctx.base, ctx.cerebro, slides[i])} alt={`Lâmina ${i + 1} de ${slides.length}`} />
@@ -502,11 +507,13 @@ function NoteDrawer({ ctx, id, onClose }: { ctx: Ctx; id: string; onClose: () =>
   useEffect(() => {
     api<Full>(`${ctx.base}/${ctx.cerebro.id}/nota?id=${encodeURIComponent(id)}`).then(setFull).catch((e) => setErr((e as Error).message));
   }, [id, ctx.base, ctx.cerebro.id]);
+  const { active } = usePage();
   useEffect(() => {
+    if (!active) return;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
     addEventListener('keydown', k, true);
     return () => removeEventListener('keydown', k, true);
-  }, [onClose]);
+  }, [onClose, active]);
 
   const html = useMemo(() => {
     if (!full) return '';
