@@ -176,7 +176,13 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
       <div className={`motion-body ${resizing ? 'resizing' : ''}`}>
         <div className="motion-main">
           {err ? <div className="studio-empty"><span className="error">{err}</span></div>
-            : url ? <iframe ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
+            : url ? (
+              <div className="motion-stage">
+                <iframe ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
+                {/* o take que está tocando no painel de takes aparece aqui, grande, por cima da prévia */}
+                <div id="take-stage" className="take-stage-host" />
+              </div>
+            )
             : <div className="studio-empty"><span className="row gap"><Loader2 className="spin" size={16} /> Abrindo a prévia…</span></div>}
           {url && <MotionAsk key={p.dir} p={p} frame={frame} />}
         </div>

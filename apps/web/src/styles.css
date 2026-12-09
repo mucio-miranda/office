@@ -1872,3 +1872,15 @@ body { cursor: var(--cur-arrow), default; }
 
 /* Equipe: com quem o funcionário está trabalhando, antes do cliente (não some quando a linha corta) */
 .agent-row .worker-owner { font-weight: 600; color: var(--text, inherit); }
+
+/* Take tocando no painel de takes: grande, por cima da prévia do editor */
+.motion-stage { flex: 1; min-height: 0; position: relative; display: flex; }
+.take-stage-host:empty { display: none; }
+.take-stage-host { position: absolute; inset: 0; pointer-events: none; }
+.take-stage { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: #0b0b0d; border-radius: var(--radius); pointer-events: auto; }
+.take-stage[hidden] { display: none; }
+.take-stage-head { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 13px; }
+.take-stage-head span { flex: 1; opacity: 0.8; }
+.take-stage .takes-player { flex: 1; min-height: 0; max-height: none; width: 100%; object-fit: contain; }
+.takes-panel > .take-stage { position: static; background: none; padding: 0; }
+.takes-panel > .take-stage .takes-player { max-height: 260px; }

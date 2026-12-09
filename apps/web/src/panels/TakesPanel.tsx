@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Clapperboard, Loader2, Minus, Play, Plus, Send, Sparkles, Square, Upload } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { api, getToken } from '../lib/api';
@@ -58,6 +59,13 @@ export function TakesPanel({ p }: { p: MotionProject }) {
 
   /** Toca só o trecho do take (um player para o painel inteiro). */
   const switching = useRef(false);
+  const [stageHost, setStageHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const find = () => setStageHost(document.getElementById('take-stage'));
+    find();
+    const t = setInterval(find, 1000);
+    return () => clearInterval(t);
+  }, []);
   const play = (f: Frase, t: Take) => {
     const v = player.current;
     if (!v) return;
@@ -108,7 +116,24 @@ export function TakesPanel({ p }: { p: MotionProject }) {
         <button role="tab" aria-selected={tab === 'imagem'} className={tab === 'imagem' ? 'active' : ''} onClick={() => setTab('imagem')}>Imagem</button>
         <button role="tab" aria-selected={tab === 'biblioteca'} className={tab === 'biblioteca' ? 'active' : ''} onClick={() => setTab('biblioteca')}>Biblioteca</button>
       </div>
-      <video ref={player} className="takes-player" onTimeUpdate={onTime} onPlaying={() => { switching.current = false; }} onPause={() => { if (!switching.current) setPlaying(null); }} playsInline controls={!!playing} hidden={!playing} />
+      {(() => {
+        const [fid, tid] = playing?.split(':') ?? [];
+        const f = st.takes?.frases.find((x) => x.id === fid);
+        const t = f?.takes.find((x) => x.id === tid);
+        const video = <video ref={player} className="takes-player" onTimeUpdate={onTime} onPlaying={() => { switching.current = false; }} onPause={() => { if (!switching.current) setPlaying(null); }} playsInline controls={!!playing} />;
+        const box = (
+          <div className="take-stage" hidden={!playing}>
+            <div className="take-stage-head">
+              <b>{f ? `${f.id} · ${t?.id}` : ''}</b>
+              <span className="truncate">{t?.fala ?? f?.texto ?? ''}</span>
+              <button className="icon" title="Fechar o take" onClick={() => { player.current?.pause(); setPlaying(null); }}><Square size={13} /></button>
+            </div>
+            {video}
+          </div>
+        );
+        // grande, por cima da prévia; sem o editor aberto, no topo do painel
+        return stageHost ? createPortal(box, stageHost) : box;
+      })()}
       {tab === 'biblioteca' ? <MotionLibrary p={p} applyCaption={applyCaption} /> : tab === 'imagem' ? <ImagemPanel st={st} p={p} onState={setSt} /> : tab === 'takes' ? (
         !st.takes ? (
           <div className="takes-empty">
