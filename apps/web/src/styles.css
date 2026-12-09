@@ -1888,3 +1888,9 @@ body { cursor: var(--cur-arrow), default; }
 .take-stage .takes-player { flex: 1; min-height: 0; max-height: none; width: 100%; object-fit: contain; }
 .takes-panel > .take-stage { position: static; background: none; padding: 0; }
 .takes-panel > .take-stage .takes-player { max-height: 260px; }
+
+/* aviso no pé da conversa para quem está lendo para cima: a conversa não desce sozinha */
+.new-msgs { position: sticky; bottom: 8px; align-self: center; margin-top: auto; z-index: 5; flex: none;
+  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--running); color: #fff;
+  font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.new-msgs:hover { filter: brightness(1.1); }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Archive, ArrowUp, Check, ChevronDown, ClipboardList, Copy, Navigation, Plus, Square, Wrench } from 'lucide-react';
 import type { AgentJob } from '@office/shared';
 import { usePage } from '../lib/page';
@@ -10,6 +10,7 @@ import { desktop } from '../lib/desktop';
 import { goToAgent } from '../office/World';
 import { AgentTools, LiveMirror } from './Tools';
 import { useAttach, withPaths } from '../lib/attach';
+import { NewMessages, useStickyScroll } from '../lib/stickyScroll';
 
 const STATUS_LABEL: Record<AgentJob['status'], string> = {
   fila: 'na fila', rodando: 'trabalhando', aguardando: 'esperando você', concluido: 'concluído', erro: 'erro', cancelado: 'cancelado',
@@ -34,7 +35,6 @@ export function AgentPanel() {
   const [demandId, setDemandId] = useState('');
   const [err, setErr] = useState('');
   const [dailyBusy, setDailyBusy] = useState(false);
-  const list = useRef<HTMLDivElement>(null);
   // skills e ferramentas ficam recolhidas para a lista de conversas ter espaço; a escolha fica lembrada neste navegador
   const [details, setDetails] = useState(() => { try { return localStorage.getItem('office.agentDetails') === '1'; } catch { return false; } });
   const toggleDetails = () => setDetails((v) => { try { localStorage.setItem('office.agentDetails', v ? '0' : '1'); } catch { /* sem armazenamento */ } return !v; });
@@ -43,7 +43,7 @@ export function AgentPanel() {
   useEffect(() => { setJobId(myJobs[0]?.id ?? null); }, [agent?.id]);
   useEffect(() => { if (jobId && !messages[jobId]) loadMessages(jobId); }, [jobId]);
   const msgs = jobId ? messages[jobId] ?? [] : [];
-  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [msgs.length]);
+  const { ref: list, unseen, toBottom } = useStickyScroll(msgs.length, jobId);
 
   if (!agent) return <div className="empty">Nenhum funcionário neste escritório.</div>;
 
@@ -75,6 +75,7 @@ export function AgentPanel() {
         await loadMessages(j.id);
       }
       setText('');
+      toBottom();
     } catch (x) { setErr((x as Error).message); }
   };
 
@@ -179,6 +180,7 @@ export function AgentPanel() {
               ),
             )}
             {busy && <div className="typing st-trabalhando"><span className="status-dot" />{agent.name} está trabalhando…</div>}
+            <NewMessages unseen={unseen} onClick={toBottom} />
           </div>
         ) : (
           <div className="new-job">

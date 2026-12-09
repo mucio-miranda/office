@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUp, Navigation, Video } from 'lucide-react';
 import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { useDraft } from '../lib/draft';
 import { goToPerson } from '../office/World';
 import { ROOMS } from '../office/layout';
+import { NewMessages, useStickyScroll } from '../lib/stickyScroll';
 
 /**
  * Conversa direta com uma pessoa da equipe: só as duas leem. A chamada de vídeo entra aqui depois (o botão já tem
@@ -17,11 +18,10 @@ export function PersonChat() {
   const list = dms[panelArg ?? ''];
   const [text, setText] = useDraft(`pessoa:${panelArg ?? ''}`);
   const [sending, setSending] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (panelArg) loadDm(panelArg); }, [panelArg]); // eslint-disable-line react-hooks/exhaustive-deps
   // aberta, a conversa fica lida: inclusive o que chega enquanto ela está na tela
   useEffect(() => { if (panelArg && list && active) markDmRead(panelArg); }, [panelArg, list?.length, active]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight); }, [list?.length]);
+  const { ref: box, unseen, toBottom } = useStickyScroll(list?.length ?? 0, panelArg);
 
   if (!person) return <div className="empty"><p>Essa pessoa não está neste escritório.</p></div>;
   const pr = presences[person.id];
@@ -30,7 +30,7 @@ export function PersonChat() {
     const t = text.trim();
     if (!t || sending) return;
     setSending(true);
-    if (await sendDm(person.id, t)) setText('');
+    if (await sendDm(person.id, t)) { setText(''); toBottom(); }
     setSending(false);
   };
   const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
@@ -64,6 +64,7 @@ export function PersonChat() {
             </div>
           );
         })}
+        <NewMessages unseen={unseen} onClick={toBottom} />
       </div>
       <form className="dm-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea data-chat rows={2} value={text} placeholder={`Mensagem para ${person.name}`} onChange={(e) => setText(e.target.value)}

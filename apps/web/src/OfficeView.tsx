@@ -26,6 +26,7 @@ import { THEMES, useTheme } from './lib/theme';
 import { defaultWall, useWallTool } from './office/decor/walls';
 import { desktop, type UpdateState } from './lib/desktop';
 import { visibleChatBox } from './lib/chatBox';
+import { NewMessages, useStickyScroll } from './lib/stickyScroll';
 
 type NavId = Exclude<PanelId, 'agente'>;
 const NAV: { id: NavId; icon: typeof Box; label: string; key: string }[] = [
@@ -653,13 +654,13 @@ function Chat({ inputRef }: { inputRef: React.RefObject<HTMLInputElement | null>
   const { chat, send, myRoom } = useStore();
   const [text, setText] = useState('');
   const [scope, setScope] = useState<'sala' | 'todos'>('todos');
-  const list = useRef<HTMLDivElement>(null);
   const visible = chat.filter((c) => (scope === 'todos' ? c.room === null : c.room === myRoom));
-  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [visible.length]);
+  const { ref: list, unseen, toBottom } = useStickyScroll(visible.length, scope);
   return (
     <div className="chat">
       <div className="chat-list" ref={list}>
         {visible.slice(-40).map((c, i) => <div key={i}><b>{c.name}</b> <span className="muted">{c.text}</span></div>)}
+        <NewMessages unseen={unseen} onClick={toBottom} />
       </div>
       <form onSubmit={(e) => {
         e.preventDefault();

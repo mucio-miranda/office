@@ -13,6 +13,7 @@ import { renderMarkdown } from '../lib/markdown';
 import { useAttach, withPaths } from '../lib/attach';
 import { ReviewDesk, versionsOf } from './ReviewDesk';
 import { IMG } from '../lib/media';
+import { NewMessages, useStickyScroll } from '../lib/stickyScroll';
 
 const ACTIVE: AgentJob['status'][] = ['fila', 'rodando', 'aguardando'];
 const MAX_JOBS = 30;
@@ -131,7 +132,6 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
   const [skills, setSkills] = useState<{ name: string; description: string }[]>([]);
   const [openDemand, setOpenDemand] = useState<string | null>(null);
   const [tail, setTail] = useState<Line[] | null>(null);
-  const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   // trecho selecionado numa mensagem: o botão "Responder" aparece em cima dele (como no Claude)
   const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null);
@@ -158,7 +158,8 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
   useEffect(() => { api<{ name: string; description: string }[]>(`${base}/skills`).then(setSkills).catch(() => setSkills([])); }, [base]);
 
   const msgs = useMemo(() => mine.flatMap((j) => (messages[j.id] ?? []).map((m) => ({ ...m, agentId: j.agentId, workerId: j.workerId }))).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [mine, messages]);
-  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [msgs.length]);
+  // lendo para cima, a conversa não desce sozinha quando chega mensagem: aparece o aviso "mensagens novas"
+  const { ref: list, unseen, toBottom } = useStickyScroll(msgs.length + (tail?.length ?? 0), `${c.id}:${view ?? ''}:${session?.id ?? ''}`);
   // passos seguidos viram um bloco só
   const blocks = useMemo(() => {
     const out: (Msg | { steps: Msg[] })[] = [];
@@ -196,6 +197,7 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
       await api(`${base}/clients/${c.id}/conversa`, { body: { text, newRequest, interrupt: interrupt && !newRequest, workerId: session?.id ?? null } });
       setText('');
       setNewRequest(false);
+      toBottom();
     } catch (x) { notify((x as Error).message); }
     setBusy(false);
   };
@@ -344,6 +346,7 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
           <LivePanel jobIds={mine.map((j) => j.id)} active={active} name={worker?.name ?? 'O funcionário'} base={base} canAct={!guest}
             onAsk={() => api(`${base}/clients/${c.id}/conversa`, { body: { text: 'O que você está fazendo agora e quanto falta? Responda em uma linha e continue.', newRequest: false, interrupt: false, workerId: session?.id ?? null } }).then(() => notify('Perguntei. A resposta entra quando ele terminar o passo atual.')).catch((x) => notify((x as Error).message))} />
         )}
+        <NewMessages unseen={unseen} onClick={toBottom} />
       </div>
       {quote && !view && !guest && (
         <button type="button" className="quote-reply" style={{ left: quote.x, top: quote.y }} onMouseDown={(e) => e.preventDefault()} onClick={replyTo}>
