@@ -3,6 +3,7 @@ import { Check, Clapperboard, Loader2, Minus, Play, Plus, Send, Sparkles, Square
 import { useStore } from '../lib/store';
 import { api, getToken } from '../lib/api';
 import type { MotionProject } from './MotionStudio';
+import { MotionLibrary } from './MotionLibrary';
 
 /**
  * Escolha de take por frase e estilo de legenda, ao lado da prévia do HyperFrames. O funcionário decupa (takes.json) e
@@ -29,7 +30,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
   const [st, setSt] = useState<TakesState | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [tab, setTab] = useState<'takes' | 'legenda'>('takes');
+  const [tab, setTab] = useState<'takes' | 'legenda' | 'biblioteca'>('takes');
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const stopAt = useRef<number>(0);
@@ -91,9 +92,10 @@ export function TakesPanel({ p }: { p: MotionProject }) {
       <div className="takes-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'takes'} className={tab === 'takes' ? 'active' : ''} onClick={() => setTab('takes')}>Takes</button>
         <button role="tab" aria-selected={tab === 'legenda'} className={tab === 'legenda' ? 'active' : ''} onClick={() => setTab('legenda')}>Legenda</button>
+        <button role="tab" aria-selected={tab === 'biblioteca'} className={tab === 'biblioteca' ? 'active' : ''} onClick={() => setTab('biblioteca')}>Biblioteca</button>
       </div>
       <video ref={player} className="takes-player" onTimeUpdate={onTime} onPause={() => setPlaying(null)} playsInline controls={!!playing} hidden={!playing} />
-      {tab === 'takes' ? (
+      {tab === 'biblioteca' ? <MotionLibrary p={p} /> : tab === 'takes' ? (
         !st.takes ? (
           <div className="takes-empty">
             <Clapperboard size={20} />

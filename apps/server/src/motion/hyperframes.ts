@@ -58,6 +58,47 @@ function lastJson(out: string): CliResult | null {
   return null;
 }
 
+// ------------------------------------------------------------ biblioteca (catálogo de blocos e componentes)
+
+export interface CatalogItem {
+  name: string; type: 'block' | 'component'; title: string; description: string; tags: string[];
+  dimensions?: { width: number; height: number }; duration?: number; preview?: { video?: string; poster?: string };
+}
+let catalogCache: { at: number; items: CatalogItem[] } | null = null;
+let catalogLoading: Promise<CatalogItem[]> | null = null;
+/** Catálogo do HyperFrames (448 itens na 0.10.15), guardado em memória por 12 h. Itens Pro não vêm aqui. */
+export function hfCatalog(): Promise<CatalogItem[]> {
+  if (catalogCache && Date.now() - catalogCache.at < 12 * 3600_000) return Promise.resolve(catalogCache.items);
+  catalogLoading ??= run(['catalog', '--json'], 90_000).then(({ out, err }) => {
+    const start = out.indexOf('[');
+    let items: CatalogItem[];
+    try { items = JSON.parse(out.slice(start)); } catch { throw new Error(`Não consegui ler o catálogo do HyperFrames. ${err.slice(-300)}`); }
+    items = items.filter((i) => i && typeof i.name === 'string').map((i) => ({
+      name: i.name, type: i.type, title: i.title ?? i.name, description: i.description ?? '', tags: i.tags ?? [],
+      dimensions: i.dimensions, duration: i.duration,
+      // só prévia servida pelo próprio HyperFrames (endereço https)
+      preview: i.preview && /^https:\/\//.test(i.preview.video ?? i.preview.poster ?? '') ? { video: i.preview.video, poster: i.preview.poster } : undefined,
+    }));
+    catalogCache = { at: Date.now(), items };
+    return items;
+  }).finally(() => { catalogLoading = null; });
+  return catalogLoading;
+}
+
+/** Instala um bloco/componente no projeto (arquivos em compositions/ ou components/) e devolve o trecho para encaixar. */
+export async function hfAdd(dir: string, name: string): Promise<{ files: string[]; snippet: string | null; out: string }> {
+  if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(name)) throw new Error('Nome de item inválido.');
+  const items = await hfCatalog();
+  if (!items.some((i) => i.name === name)) throw new Error('Item não está no catálogo.');
+  const { code, out, err } = await run(['add', name, '--dir', dir, '--no-clipboard', '--json'], 120_000);
+  const j = lastJson(out) as any;
+  if (j?.ok === false) throw new Error(String(j.error?.message ?? 'Falha ao instalar o item.').slice(0, 300));
+  if (code !== 0 || !j) throw new Error((err || out).trim().slice(-400) || 'Falha ao instalar o item.');
+  const r = j?.result ?? j ?? {};
+  const files: string[] = (r.written ?? []).map((f: any) => (typeof f === 'string' ? f : f?.path)).filter(Boolean);
+  return { files, snippet: typeof r.snippet === 'string' ? r.snippet : null, out: out.slice(-2000) };
+}
+
 let installing: Promise<void> | null = null;
 /** Instala a versão fixada na pasta de ferramentas do Office e desliga a telemetria. Precisa do npm no computador. */
 export function installHf() {

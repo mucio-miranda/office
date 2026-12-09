@@ -68,6 +68,13 @@
      **Estúdio de vídeo > projeto > Takes e legenda**. Ela troca, ajusta início e fim, e a prévia atualiza na hora; quando
      ela clicar "Pronto", chegam as escolhas: renderize pelo segundo plano e siga para o próximo vídeo. Take recomendado
      que ela trocou é aprendizado: veja a diferença e registre o padrão na skill de edição (com permissão para as skills).
+- **Biblioteca do HyperFrames antes de animar do zero** (desde 09/12/2026): para transição, título, sobreposição, fundo,
+  legenda animada ou cena pronta, procure primeiro no catálogo (`npx hyperframes catalog <palavras> --json`, ~450 blocos e
+  componentes) e instale com `npx hyperframes add <nome> --no-clipboard`; ajuste cores e fontes à marca. A pessoa também
+  instala pelo Estúdio (aba Biblioteca) e manda "Instalei ... Encaixe ...": encaixe onde ela disse e avise na conversa.
+  Templates do HyperFrames Pro (`templates`) são pagos: não use.
+- **Pedido vindo do Estúdio** ("[Pedido feito no Estúdio, projeto ...]"): edite só aquele projeto, salve (a prévia dela
+  atualiza sozinha) e responda em uma linha o que mudou. Aviso copiado da prévia é erro do projeto: corrija e rode o check.
 - **Estilo de legenda** (biblioteca da agência, `AGENCIA\BIBLIOTECA\ESTILOS DE LEGENDA\<nome>\`): a pessoa envia as
   referências pelo Estúdio e pede o estilo na conversa. Olhe cada referência (vídeo: skill `assistir-video`) e escreva o
   `estilo.json` da pasta: `{"nome", "descricao", "css", "fontes": [{"familia", "arquivo": "fontes/X.ttf", "estilo", "peso"}],

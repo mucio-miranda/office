@@ -7,7 +7,7 @@ import { all, one } from '../db.ts';
 import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HF_VERSION, findProjects, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
+import { HF_VERSION, findProjects, hfAdd, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
 import { applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
 import { sendMedia } from './api.ts';
 
@@ -73,6 +73,27 @@ export function registerMotion(app: FastifyInstance) {
     if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado.' });
     await stopPreview(dir);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------------ biblioteca do HyperFrames
+
+  app.get(`${base}/catalogo`, async (req, reply) => {
+    if (!requireMember(req, reply)) return;
+    if (!hfInstalled()) return reply.code(409).send({ error: 'HyperFrames não instalado.' });
+    try { return { items: await hfCatalog() }; } catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
+  });
+
+  /** Instala um item do catálogo no projeto; o pedido para encaixar vai pela conversa do cliente (feito pela tela). */
+  app.post(`${base}/catalogo/usar`, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const b = z.object({ dir: z.string(), nome: z.string().max(90) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Pedido inválido.' });
+    const dir = await project(req, reply, b.data.dir);
+    if (!dir) return;
+    try {
+      const r = await hfAdd(dir, b.data.nome);
+      return { arquivos: r.files.map((f) => path.relative(dir, f).split(path.sep).join('/')), snippet: r.snippet };
+    } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
   });
 
   // ------------------------------------------------------------ takes por frase
