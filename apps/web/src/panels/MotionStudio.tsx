@@ -131,6 +131,26 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
   // painel de takes e legenda ao lado da prévia (fica aberto ou fechado como a pessoa deixou)
   const [side, setSide] = usePersisted<boolean>('office.motion.takes', true);
   const frame = useRef<HTMLIFrameElement>(null);
+  // largura do painel lateral: arrasta a divisória (como entre a prévia e o Design do HyperFrames); lembrada aqui
+  const [sideW, setSideW] = usePersisted<string>('office.motion.sideW', '360');
+  const [resizing, setResizing] = useState(false);
+  const width = Math.min(900, Math.max(280, Number(sideW) || 360));
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, w0 = width;
+    setResizing(true);
+    const move = (ev: PointerEvent) => setSideW(String(Math.round(Math.min(900, Math.max(280, w0 + (x0 - ev.clientX))))));
+    const up = () => { setResizing(false); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+  const nudge = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); setSideW(String(Math.min(900, width + 20))); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); setSideW(String(Math.max(280, width - 20))); }
+  };
   useEffect(() => {
     let alive = true;
     setUrl(null); setErr(null);
@@ -153,14 +173,24 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
           onStopped();
         }}><Square size={14} /> Fechar prévia</button>
       </div>
-      <div className="motion-body">
+      <div className={`motion-body ${resizing ? 'resizing' : ''}`}>
         <div className="motion-main">
           {err ? <div className="studio-empty"><span className="error">{err}</span></div>
             : url ? <iframe ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
             : <div className="studio-empty"><span className="row gap"><Loader2 className="spin" size={16} /> Abrindo a prévia…</span></div>}
           {url && <MotionAsk key={p.dir} p={p} frame={frame} />}
         </div>
-        {side && <TakesPanel key={p.dir} p={p} />}
+        {side && (
+          <>
+            <div
+              className="motion-split" role="separator" aria-orientation="vertical" aria-label="Largura do painel lateral"
+              aria-valuenow={width} aria-valuemin={280} aria-valuemax={900} tabIndex={0}
+              title="Arraste para mudar a largura (duplo clique volta ao padrão)"
+              onPointerDown={startResize} onKeyDown={nudge} onDoubleClick={() => setSideW('360')}
+            />
+            <div className="takes-wrap" style={{ width }}><TakesPanel key={p.dir} p={p} /></div>
+          </>
+        )}
       </div>
     </div>
   );
