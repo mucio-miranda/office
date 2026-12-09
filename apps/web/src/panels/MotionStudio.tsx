@@ -131,6 +131,15 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
   // painel de takes e legenda ao lado da prévia (fica aberto ou fechado como a pessoa deixou)
   const [side, setSide] = usePersisted<boolean>('office.motion.takes', true);
   const frame = useRef<HTMLIFrameElement>(null);
+  // "Recarregar prévia": a prévia do HyperFrames ficava presa na versão de quando abriu (recarga estourava o tempo)
+  const [nonce, setNonce] = useState(0);
+  const [warming, setWarming] = useState(false);
+  const reloadPreview = async () => {
+    setWarming(true);
+    try { await api(`/api/offices/${office!.id}/motion/aquecer`, { body: { dir: p.dir } }); } catch { /* recarrega mesmo assim */ }
+    setWarming(false);
+    setNonce((n) => n + 1);
+  };
   // largura do painel lateral: arrasta a divisória (como entre a prévia e o Design do HyperFrames); lembrada aqui
   const [sideW, setSideW] = usePersisted<string>('office.motion.sideW', '360');
   const [resizing, setResizing] = useState(false);
@@ -167,6 +176,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
         <span className="muted">{p.clientName ?? 'sem cliente'}</span>
         <span className="spacer" />
         <button className={`ghost ${side ? 'active' : ''}`} aria-pressed={side} onClick={() => setSide(!side)} title="Takes de cada frase, estilo da legenda e biblioteca do HyperFrames"><ListVideo size={14} /> Takes, legenda e biblioteca</button>
+        <button className="ghost" disabled={warming || !url} onClick={reloadPreview} title="Baixa do Drive o que faltar e recarrega a prévia com a versão atual do projeto">{warming ? <><Loader2 className="spin" size={14} /> Baixando do Drive…</> : <><RefreshCw size={14} /> Recarregar prévia</>}</button>
         {desktop && <button className="ghost" onClick={() => desktop!.openPath(p.dir)}><FolderOpen size={14} /> Pasta</button>}
         <button className="ghost" title="Fecha a prévia deste projeto (o projeto continua na pasta)" onClick={async () => {
           await api(`/api/offices/${office!.id}/motion/stop`, { body: { dir: p.dir } }).catch(() => {});
@@ -178,7 +188,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
           {err ? <div className="studio-empty"><span className="error">{err}</span></div>
             : url ? (
               <div className="motion-stage">
-                <iframe ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
+                <iframe key={nonce} ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
                 {/* o take que está tocando no painel de takes aparece aqui, grande, por cima da prévia */}
                 <div id="take-stage" className="take-stage-host" />
               </div>

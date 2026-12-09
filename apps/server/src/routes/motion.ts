@@ -7,7 +7,7 @@ import { all, one } from '../db.ts';
 import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HF_VERSION, ensureGrading, findProjects, hfAdd, hfAnalyze, hfGrading, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
+import { HF_VERSION, ensureGrading, findProjects, hfAdd, hfAnalyze, hfGrading, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview, warmProject } from '../motion/hyperframes.ts';
 import { HF_CAPTIONS_AUTO, applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
 import { sendMedia } from './api.ts';
 
@@ -63,6 +63,16 @@ export function registerMotion(app: FastifyInstance) {
     const dir = path.resolve(b.data.dir);
     if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado nas pastas de trabalho dos clientes.' });
     try { return await openPreview(dir, ctx(req).officeId); } catch (e) { return reply.code(500).send({ error: (e as Error).message }); }
+  });
+
+  // "Recarregar prévia": baixa do Drive o que faltar e a tela recarrega o editor
+  app.post(`${base}/aquecer`, async (req, reply) => {
+    if (!requireMember(req, reply)) return;
+    const b = z.object({ dir: z.string().min(3).max(1000) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Projeto inválido.' });
+    const dir = path.resolve(b.data.dir);
+    if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado.' });
+    return { mb: await warmProject(dir, 120_000) };
   });
 
   app.post(`${base}/stop`, async (req, reply) => {

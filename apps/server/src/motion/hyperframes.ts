@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import http from 'node:http';
@@ -282,12 +282,43 @@ const free = (port: number) => new Promise<boolean>((resolve) => {
   s.listen(port, '127.0.0.1');
 });
 
+/**
+ * Lê uma vez todos os arquivos do projeto (takes, sons, fontes, composições), para o Google Drive em modo streaming
+ * baixar antes da prévia precisar: sem isso a prévia estourava o tempo ("did not reload", "timeline not found after 90s")
+ * e ficava presa na versão anterior. Devolve quantos MB leu; para no limite de tempo.
+ */
+export async function warmProject(dir: string, maxMs = 120_000) {
+  const t0 = Date.now();
+  const files: string[] = [];
+  const walk = async (d: string, depth: number) => {
+    let entries;
+    try { entries = await readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || /^(node_modules|renders)$/i.test(e.name)) continue;
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth > 0) await walk(f, depth - 1); } else if (!/\.ini$/i.test(e.name)) files.push(f);
+    }
+  };
+  await walk(dir, 4);
+  let bytes = 0;
+  const read = (f: string) => new Promise<void>((ok) => {
+    const s = createReadStream(f, { highWaterMark: 1 << 20 });
+    s.on('data', (c) => { bytes += c.length; if (Date.now() - t0 > maxMs) s.destroy(); });
+    s.on('close', () => ok()); s.on('error', () => ok());
+  });
+  // três por vez: o Drive baixa em paralelo sem travar o disco
+  const queue = [...files];
+  await Promise.all([0, 1, 2].map(async () => { for (let f = queue.shift(); f && Date.now() - t0 < maxMs; f = queue.shift()) await read(f); }));
+  return Math.round(bytes / 1e6);
+}
+
 /** Liga (ou reaproveita) a prévia de um projeto e devolve o caminho do editor dentro do Office. */
 export async function openPreview(dir: string, officeId: string) {
   if (!hfInstalled()) throw new Error('O HyperFrames ainda não está instalado.');
   const key = keyOf(dir);
   const live = (await livePreviews()).find((p) => p.key === key);
-  if (live) { remember({ ...live, officeId }); return editorPath(live); }
+  if (live) { remember({ ...live, officeId }); warmProject(dir).catch(() => {}); return editorPath(live); }
+  await warmProject(dir, 90_000).catch(() => 0);
   let port = 0;
   for (let p = PORTS[0]; p <= PORTS[1] && !port; p++) if (await free(p)) port = p;
   if (!port) throw new Error('Muitas prévias abertas. Feche alguma e tente de novo.');
