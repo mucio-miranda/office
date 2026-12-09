@@ -2,6 +2,7 @@ import { codexExecutable } from '../agents/codex.ts';
 import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
 import { applyTakes } from '../motion/takes.ts';
+import { ensureGrading } from '../motion/hyperframes.ts';
 import { registerMotion } from './motion.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -284,6 +285,7 @@ export async function api(app: FastifyInstance) {
       const office = one<Office>('SELECT * FROM offices WHERE id = ?', job.officeId)!;
       if (!existsSync(path.join(pasta, 'takes.json'))) return reply.code(404).send({ error: `Não achei ${path.join(pasta, 'takes.json')}.` });
       try {
+        await ensureGrading(pasta);
         const r = applyTakes(pasta, { rootPath: office.rootPath });
         return { ok: true, ...r, texto: `Projeto montado: ${r.frases} frases, ${r.total} s${r.legenda ? `, legenda no estilo "${r.legenda}"` : ''}. A pessoa escolhe os takes e o estilo no Estúdio de vídeo (o projeto aparece lá), e cada troca já remonta o projeto.` };
       } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }

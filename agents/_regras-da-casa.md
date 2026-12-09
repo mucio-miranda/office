@@ -62,6 +62,11 @@
      que o Office preenche com as palavras (clip-wipe, gradient-fill, highlight, kinetic-slam, matrix-decode, neon-glow,
      particle-burst, texture), ou null para você mesmo fazer a legenda). Com `palavras` certas em cada take, a legenda
      sai sozinha e acompanha cada troca de take: capriche nos tempos das palavras.
+     Câmera e cor também são do Office: em cada frase, `"camera": {"tipo": "zoom-lento" | "punch" | "afastar" | "tremida",
+     "forca": 1}` (0,6 leve, 1 média, 1,8 forte; recomende pelo ritmo da fala: punch na frase de impacto, zoom lento na
+     explicação); no topo, `"imagem": {"preset": "skin-soft", "intensidade": 0.7}` (presets do `npx hyperframes
+     media-treatment --capability presets`). Não anime as falas nem o `#camera` você mesmo: a pessoa ajusta tudo em
+     Estúdio > Takes / Imagem e o Office refaz a cada troca.
   4. No `index.html`, as falas entram entre `<!-- takes:inicio -->` e `<!-- takes:fim -->` (não escreva nada ali: é do
      Office). Ponha `data-takes-total` no `#main` e em toda camada que dura o vídeo inteiro; prenda efeito sonoro, cartela e
      destaque a uma frase com `data-frase="f03" data-offset="0.4"` (offset negativo conta do fim da frase); zoom e animação

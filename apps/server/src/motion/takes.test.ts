@@ -160,3 +160,42 @@ html, body { width: 1920px; height: 1080px; } #matrix-decode { width: 1920px; he
   assert.doesNotMatch(out, /width: 1920px|caption-matrix-decode"/);
   assert.throws(() => hfCaptionHtml(src.replace(/start: [\d.]+, end: [\d.]+ /g, ''), groups, 1080, 1920, 2), /não aceita/);
 });
+
+test('câmera por frase e cor do vídeo entram no index.html e sobrevivem à troca de take', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'takes-cam-'));
+  try {
+    writeFileSync(path.join(dir, 'index.html'), `<html><body><div id="main" data-composition-id="main" data-duration="1" data-takes-total>
+<!-- takes:inicio --><!-- takes:fim -->
+</div>
+<!-- tempos:inicio --><!-- tempos:fim -->
+<script>window.__timelines["main"] = gsap.timeline({ paused: true });</script>
+</body></html>`);
+    const doc: TakesDoc = {
+      frases: [
+        { id: 'f01', texto: 'Um', takes: [{ id: 't1', arquivo: 'assets/takes/a.mp4', inicio: 0.3, fim: 1.3 }, { id: 't2', arquivo: 'assets/takes/b.mp4', inicio: 0.3, fim: 2.3 }], camera: { tipo: 'zoom-lento', forca: 1 } },
+        { id: 'f02', texto: 'Dois', takes: [{ id: 't1', arquivo: 'assets/takes/c.mp4', inicio: 0, fim: 1 }], camera: { tipo: 'punch' } },
+      ],
+      imagem: { preset: 'deep-contrast', grading: { preset: 'deep-contrast', intensity: 1 } },
+    };
+    writeTakes(dir, doc);
+    applyTakes(dir, { rootPath: dir });
+    let html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.match(html, /<div id="camera"[^>]*>\s*<video id="take-f01"/);
+    assert.equal((html.match(/data-color-grading="\{&quot;preset&quot;:&quot;deep-contrast/g) ?? []).length, 2);
+    assert.match(html, /tl\.fromTo\(el, \{ scale: 1 \}, \{ scale: 1.08, duration: 1, ease: "none" \}, 0\);/);
+    assert.match(html, /tl\.set\(el, \{ scale: 1.15 \}, 1\);/);
+    // o bloco da câmera fica depois do script que cria a linha do tempo, e não duplica ao remontar
+    assert.ok(html.indexOf('camera:inicio') > html.indexOf('gsap.timeline('));
+    const d2 = readTakes(dir)!; d2.frases[0].escolhido = 't2'; writeTakes(dir, d2);
+    applyTakes(dir, { rootPath: dir });
+    html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.equal((html.match(/camera:inicio/g) ?? []).length, 1);
+    assert.match(html, /duration: 2, ease: "none" \}, 0\);/);
+    assert.match(html, /tl\.set\(el, \{ scale: 1.15 \}, 2\);/);
+    // sem câmera em nenhuma frase: some o quadro e o bloco
+    const d3 = readTakes(dir)!; d3.frases.forEach((f) => delete f.camera); writeTakes(dir, d3);
+    applyTakes(dir, { rootPath: dir });
+    html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /id="camera"|camera:inicio/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

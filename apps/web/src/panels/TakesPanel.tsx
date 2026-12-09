@@ -4,6 +4,7 @@ import { useStore } from '../lib/store';
 import { api, getToken } from '../lib/api';
 import type { MotionProject } from './MotionStudio';
 import { MotionLibrary, useCatalog } from './MotionLibrary';
+import { ImagemPanel } from './MotionImage';
 
 /**
  * Escolha de take por frase e estilo de legenda, ao lado da prévia do HyperFrames. O funcionário decupa (takes.json) e
@@ -12,10 +13,12 @@ import { MotionLibrary, useCatalog } from './MotionLibrary';
 
 interface Word { p: string; ini: number; fim: number }
 interface Take { id: string; arquivo: string; inicio: number; fim: number; fala?: string; nota?: string; palavras?: Word[] }
-interface Frase { id: string; texto: string; takes: Take[]; recomendado?: string; escolhido?: string; ajuste?: { ini: number; fim: number } }
+type CamTipo = 'nenhum' | 'zoom-lento' | 'punch' | 'afastar' | 'tremida';
+interface Frase { id: string; texto: string; takes: Take[]; recomendado?: string; escolhido?: string; ajuste?: { ini: number; fim: number }; camera?: { tipo: CamTipo; forca?: number } }
+export interface Imagem { preset?: string; intensidade?: number; ajuste?: Record<string, number>; acabamento?: Record<string, number>; grading?: { adjust?: Record<string, number>; details?: Record<string, number> } }
 interface Estilo { slug: string; nome: string; descricao?: string; css: string; status?: string; erro?: string; animacao?: string }
-interface TakesState {
-  takes: { frases: Frase[]; estilo?: string | null } | null;
+export interface TakesState {
+  takes: { frases: Frase[]; estilo?: string | null; imagem?: Imagem | null } | null;
   slots?: { id: string; ini: number; fim: number; take: string }[];
   total?: number;
   estilos: Estilo[];
@@ -30,7 +33,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
   const [st, setSt] = useState<TakesState | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [tab, setTab] = useState<'takes' | 'legenda' | 'biblioteca'>('takes');
+  const [tab, setTab] = useState<'takes' | 'legenda' | 'imagem' | 'biblioteca'>('takes');
   const player = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const stopAt = useRef<number>(0);
@@ -99,10 +102,11 @@ export function TakesPanel({ p }: { p: MotionProject }) {
       <div className="takes-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'takes'} className={tab === 'takes' ? 'active' : ''} onClick={() => setTab('takes')}>Takes</button>
         <button role="tab" aria-selected={tab === 'legenda'} className={tab === 'legenda' ? 'active' : ''} onClick={() => setTab('legenda')}>Legenda</button>
+        <button role="tab" aria-selected={tab === 'imagem'} className={tab === 'imagem' ? 'active' : ''} onClick={() => setTab('imagem')}>Imagem</button>
         <button role="tab" aria-selected={tab === 'biblioteca'} className={tab === 'biblioteca' ? 'active' : ''} onClick={() => setTab('biblioteca')}>Biblioteca</button>
       </div>
       <video ref={player} className="takes-player" onTimeUpdate={onTime} onPause={() => setPlaying(null)} playsInline controls={!!playing} hidden={!playing} />
-      {tab === 'biblioteca' ? <MotionLibrary p={p} applyCaption={applyCaption} /> : tab === 'takes' ? (
+      {tab === 'biblioteca' ? <MotionLibrary p={p} applyCaption={applyCaption} /> : tab === 'imagem' ? <ImagemPanel st={st} p={p} onState={setSt} /> : tab === 'takes' ? (
         !st.takes ? (
           <div className="takes-empty">
             <Clapperboard size={20} />
@@ -148,6 +152,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
                       );
                     })}
                     <Ajuste f={f} busy={busy === `aj:${f.id}`} onChange={(ini, fim) => post('ajuste', { frase: f.id, ini, fim }, `aj:${f.id}`)} />
+                    <Camera f={f} busy={busy === `cam:${f.id}`} onChange={(tipo, forca) => post('camera', { frase: f.id, tipo, forca }, `cam:${f.id}`)} />
                   </li>
                 );
               })}
@@ -287,5 +292,34 @@ function HfCaptions({ current, disabled, busy, onPick }: { current: string | nul
         );
       })}
     </>
+  );
+}
+
+const CAMERAS: { id: CamTipo; label: string }[] = [
+  { id: 'nenhum', label: 'Sem movimento' },
+  { id: 'zoom-lento', label: 'Zoom lento' },
+  { id: 'punch', label: 'Punch (corte de zoom)' },
+  { id: 'afastar', label: 'Afastar' },
+  { id: 'tremida', label: 'Câmera na mão' },
+];
+const FORCAS = [{ v: 0.6, label: 'leve' }, { v: 1, label: 'média' }, { v: 1.8, label: 'forte' }];
+
+/** Movimento de câmera da frase: o Office anima no tempo dela e refaz quando o take muda de duração. */
+function Camera({ f, busy, onChange }: { f: Frase; busy: boolean; onChange: (tipo: CamTipo, forca?: number) => void }) {
+  const tipo = f.camera?.tipo ?? 'nenhum';
+  const forca = f.camera?.forca ?? 1;
+  return (
+    <div className="take-adjust take-camera">
+      <span className="small muted">Câmera</span>
+      <select value={tipo} disabled={busy} aria-label="Movimento de câmera" onChange={(e) => onChange(e.target.value as CamTipo, forca)}>
+        {CAMERAS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+      </select>
+      {tipo !== 'nenhum' && (
+        <select value={String(FORCAS.reduce((a, b) => (Math.abs(b.v - forca) < Math.abs(a.v - forca) ? b : a)).v)} disabled={busy} aria-label="Força do movimento" onChange={(e) => onChange(tipo, Number(e.target.value))}>
+          {FORCAS.map((x) => <option key={x.v} value={x.v}>{x.label}</option>)}
+        </select>
+      )}
+      {busy && <Loader2 className="spin" size={12} />}
+    </div>
   );
 }

@@ -7,7 +7,7 @@ import { all, one } from '../db.ts';
 import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HF_VERSION, findProjects, hfAdd, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
+import { HF_VERSION, ensureGrading, findProjects, hfAdd, hfAnalyze, hfGrading, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
 import { HF_CAPTIONS_AUTO, applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
 import { sendMedia } from './api.ts';
 
@@ -182,7 +182,55 @@ export function registerMotion(app: FastifyInstance) {
     return change(req, reply, (doc) => { doc.estilo = estilo; });
   });
 
-  app.post(`${base}/takes/aplicar`, (req, reply) => change(req, reply, () => {}));
+  app.post(`${base}/takes/aplicar`, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const dir = await project(req, reply, (req.body as { dir?: string } | null)?.dir);
+    if (!dir) return;
+    await ensureGrading(dir).catch(() => {});
+    return change(req, reply, () => {});
+  });
+
+  // ------------------------------------------------------------ imagem (cor) e câmera
+
+  const num = z.number().min(-2).max(2);
+  /** Cor do vídeo: preset do HyperFrames + ajustes. O HyperFrames calcula o formato completo; vale para todos os takes. */
+  app.post(`${base}/takes/imagem`, async (req, reply) => {
+    const b = z.object({
+      dir: z.string(),
+      preset: z.string().regex(/^[a-z0-9-]{1,60}$/).nullable().optional(),
+      intensidade: z.number().min(0).max(1).optional(),
+      ajuste: z.record(z.string().regex(/^[a-z]{2,30}$/i), num).optional(),
+      acabamento: z.record(z.string().regex(/^[a-z]{2,30}$/i), z.number().min(0).max(1)).optional(),
+    }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Pedido inválido.' });
+    const { preset, intensidade, ajuste, acabamento } = b.data;
+    const empty = !preset && !Object.values(ajuste ?? {}).some(Boolean) && !Object.values(acabamento ?? {}).some(Boolean);
+    let imagem: Record<string, unknown> | null = null;
+    if (!empty) {
+      const patch: Record<string, unknown> = {};
+      if (preset) { patch.preset = preset; patch.intensity = intensidade ?? 1; }
+      if (ajuste && Object.keys(ajuste).length) patch.adjust = ajuste;
+      if (acabamento && Object.keys(acabamento).length) patch.details = acabamento;
+      try { imagem = { preset: preset ?? undefined, intensidade, ajuste, acabamento, grading: await hfGrading(patch) }; } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+    }
+    return change(req, reply, (doc) => { doc.imagem = imagem as typeof doc.imagem; });
+  });
+
+  /** Correção sugerida pelo HyperFrames a partir do primeiro take (só sugere: quem aplica é a tela). */
+  app.post(`${base}/takes/imagem/sugerir`, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const dir = await project(req, reply, (req.body as { dir?: string } | null)?.dir);
+    if (!dir) return;
+    try { return await hfAnalyze(dir); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+
+  app.post(`${base}/takes/camera`, (req, reply) => change(req, reply, (doc) => {
+    const b = z.object({ frase: z.string(), tipo: z.enum(['nenhum', 'zoom-lento', 'punch', 'afastar', 'tremida']), forca: z.number().min(0.2).max(3).optional() }).safeParse(req.body);
+    if (!b.success) return 'Pedido inválido.';
+    const f = doc.frases.find((x) => x.id === b.data.frase);
+    if (!f) return 'Frase não encontrada.';
+    if (b.data.tipo === 'nenhum') delete f.camera; else f.camera = { tipo: b.data.tipo, forca: b.data.forca };
+  }));
 
   // ------------------------------------------------------------ estilos de legenda
 

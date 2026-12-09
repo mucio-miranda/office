@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import http from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { readTakes, writeTakes } from './takes.ts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Client, Office } from '@office/shared';
 import { toolsDir } from '../agents/tools.ts';
@@ -125,6 +126,51 @@ export async function hfCaptionInstall(dir: string, name: string, all: string[])
   if (!existsSync(src)) { await hfAdd(dir, name); return; }
   mkdirSync(path.dirname(dst), { recursive: true });
   copyFileSync(src, dst);
+}
+
+// ------------------------------------------------------------ cor (tratamento de imagem do HyperFrames)
+
+/** JSON impresso pelo CLI em várias linhas (pode vir aviso antes). */
+function jsonOut(out: string): any {
+  const i = out.indexOf('{');
+  if (i < 0) return null;
+  try { return JSON.parse(out.slice(i)); } catch { return lastJson(out); }
+}
+
+/**
+ * Normaliza uma correção de cor ({preset, intensity, adjust, details}) no formato completo que a prévia e o render
+ * entendem (o atributo data-color-grading). Roda num arquivo à parte, sem nenhuma cor anterior para não misturar.
+ */
+export async function hfGrading(patch: object): Promise<Record<string, unknown>> {
+  const dir = path.join(HF_DIR, 'cor');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><body><video class="take" src="take.mp4"></video></body></html>\n');
+  const { out, err } = await run(['media-treatment', '--project', dir, '--selector', '.take', '--grading', JSON.stringify(patch), '--dry-run', '--json'], 60_000);
+  const j = jsonOut(out);
+  if (!j?.ok) throw new Error(String(j?.error?.message ?? err.slice(-300) ?? 'Correção de cor inválida.').slice(0, 300));
+  return JSON.parse(j.value);
+}
+
+/** Cor pedida no takes.json (preset/ajustes) sem o formato completo: calcula e grava antes de montar o projeto. */
+export async function ensureGrading(dir: string) {
+  const doc = readTakes(dir);
+  const im = doc?.imagem;
+  if (!doc || !im || im.grading) return;
+  const patch: Record<string, unknown> = {};
+  if (im.preset) { patch.preset = im.preset; patch.intensity = im.intensidade ?? 1; }
+  if (im.ajuste && Object.keys(im.ajuste).length) patch.adjust = im.ajuste;
+  if (im.acabamento && Object.keys(im.acabamento).length) patch.details = im.acabamento;
+  if (!Object.keys(patch).length) return;
+  im.grading = await hfGrading(patch);
+  writeTakes(dir, doc);
+}
+
+/** Mede o primeiro take do projeto e devolve a correção sugerida pelo HyperFrames ({adjust: {...}}). */
+export async function hfAnalyze(dir: string): Promise<{ adjust?: Record<string, number>; diagnosis?: string[] }> {
+  const { out, err } = await run(['media-treatment', '--project', dir, '--selector', '.take', '--selector-index', '0', '--analyze', '--json'], 120_000);
+  const j = jsonOut(out);
+  if (!j?.ok) throw new Error(String(j?.error?.message ?? err.slice(-300) ?? 'Não consegui medir o vídeo.').slice(0, 300));
+  return { adjust: j.suggestedPatch?.adjust, diagnosis: j.diagnosis };
 }
 
 let installing: Promise<void> | null = null;

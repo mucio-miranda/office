@@ -39,6 +39,8 @@ const frase = z.object({
   ajuste: z.object({ ini: z.number(), fim: z.number() }).optional(),
   /** palavras que a legenda destaca nesta frase */
   destaques: z.array(z.string().max(60)).max(20).optional(),
+  /** movimento de câmera nesta frase (o Office anima no tempo da frase) */
+  camera: z.object({ tipo: z.enum(['nenhum', 'zoom-lento', 'punch', 'afastar', 'tremida']), forca: z.number().min(0.2).max(3).optional() }).optional(),
 }).passthrough();
 export const takesSchema = z.object({
   versao: z.literal(1).optional(),
@@ -48,6 +50,17 @@ export const takesSchema = z.object({
   estilo: z.string().max(120).nullable().optional(),
   largura: z.number().int().optional(),
   altura: z.number().int().optional(),
+  /**
+   * cor do vídeo (vale para todos os takes): preset do HyperFrames + ajustes; `grading` é o formato completo que vai no
+   * atributo data-color-grading de cada fala (o Office calcula ao mudar no Estúdio)
+   */
+  imagem: z.object({
+    preset: z.string().max(60).optional(),
+    intensidade: z.number().min(0).max(1).optional(),
+    ajuste: z.record(z.string(), z.number()).optional(),
+    acabamento: z.record(z.string(), z.number()).optional(),
+    grading: z.record(z.string(), z.unknown()).optional(),
+  }).passthrough().nullable().optional(),
 }).passthrough();
 export type TakesDoc = z.infer<typeof takesSchema>;
 export type Frase = TakesDoc['frases'][number];
@@ -212,6 +225,32 @@ export function hfCaptionHtml(src: string, groups: Group[], w: number, h: number
   return `<!-- gerado pelo Office: estilo ${comp ?? ''} do HyperFrames com as palavras do takes.json. Troque o estilo ou o take no Estúdio, não aqui -->\n${s}`;
 }
 
+// ------------------------------------------------------------ câmera por frase
+
+/** Linhas de gsap (sobre `el` e `tl`) com o movimento de cada frase; null quando nenhuma frase tem câmera. */
+export function cameraMoves(doc: TakesDoc, slots: Slot[], total: number): string | null {
+  if (!doc.frases.some((f) => f.camera && f.camera.tipo !== 'nenhum')) return null;
+  const out: string[] = [];
+  for (const s of slots) {
+    const cam = doc.frases.find((f) => f.id === s.id)?.camera;
+    const f = cam?.forca ?? 1, d = r2(s.fim - s.ini);
+    out.push(`          tl.set(el, { scale: 1, x: 0, y: 0 }, ${s.ini});`);
+    if (!cam || cam.tipo === 'nenhum') continue;
+    if (cam.tipo === 'zoom-lento') out.push(`          tl.fromTo(el, { scale: 1 }, { scale: ${r2(1 + 0.08 * f)}, duration: ${d}, ease: "none" }, ${s.ini});`);
+    if (cam.tipo === 'punch') out.push(`          tl.set(el, { scale: ${r2(1 + 0.15 * f)} }, ${s.ini});`);
+    if (cam.tipo === 'afastar') out.push(`          tl.fromTo(el, { scale: ${r2(1 + 0.12 * f)} }, { scale: 1, duration: ${d}, ease: "power2.out" }, ${s.ini});`);
+    if (cam.tipo === 'tremida') {
+      out.push(`          tl.set(el, { scale: ${r2(1 + 0.04 * f)} }, ${s.ini});`);
+      // passos determinísticos (o render tem de dar sempre o mesmo quadro)
+      let seed = s.ini * 1000 + 7;
+      const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
+      for (let t = s.ini; t < s.fim - 0.05; t = r2(t + 0.12)) out.push(`          tl.to(el, { x: ${r2(rnd() * 16 * f)}, y: ${r2(rnd() * 12 * f)}, duration: 0.12, ease: "sine.inOut" }, ${t});`);
+    }
+  }
+  out.push(`          tl.set(el, { scale: 1, x: 0, y: 0 }, ${total});`);
+  return out.join('\n');
+}
+
 const ENTRADA: Record<string, string> = {
   pop: '{opacity: 0, y: 18, scale: 0.92}, {opacity: 1, y: 0, scale: 1, duration: 0.14, ease: "back.out(2)"}',
   subir: '{opacity: 0, y: 40}, {opacity: 1, y: 0, duration: 0.22, ease: "power3.out"}',
@@ -268,13 +307,23 @@ export function applyTakes(dir: string, opts: { rootPath: string }) {
   const indexFile = path.join(dir, 'index.html');
   let html = readFileSync(indexFile, 'utf8');
 
-  const videos = slots.map((s) => `        <video id="take-${s.id}" class="clip take" src="${esc(s.take.arquivo.replaceAll('\\', '/'))}" data-start="${s.ini}" data-duration="${r2(s.fim - s.ini)}" data-media-start="${s.mediaIn}" data-track-index="1" data-has-audio="true" data-volume="1" playsinline></video>`).join('\n');
+  const grading = doc.imagem?.grading ? ` data-color-grading="${esc(JSON.stringify(doc.imagem.grading))}"` : '';
+  const moves = cameraMoves(doc, slots, total);
+  let videos = slots.map((s) => `        <video id="take-${s.id}" class="clip take" src="${esc(s.take.arquivo.replaceAll('\\', '/'))}" data-start="${s.ini}" data-duration="${r2(s.fim - s.ini)}" data-media-start="${s.mediaIn}" data-track-index="1" data-has-audio="true" data-volume="1"${grading} playsinline></video>`).join('\n');
+  // câmera: as falas ficam dentro de um quadro que o Office anima (zoom, punch, afastar, tremida) no tempo de cada frase
+  if (moves) videos = `        <div id="camera" style="position: absolute; inset: 0; transform-origin: 50% 42%; overflow: hidden;">\n${videos.replace(/^/gm, '  ')}\n        </div>`;
   const withVideos = between(html, '<!-- takes:inicio -->', '<!-- takes:fim -->', videos);
   if (!withVideos) throw new Error('O index.html não tem os marcadores <!-- takes:inicio --> e <!-- takes:fim --> onde as falas entram.');
   html = withVideos;
 
   const tempos = Object.fromEntries(slots.map((s) => [s.id, { ini: s.ini, fim: s.fim }]));
+  const comp = html.match(/data-composition-id="([^"]+)"/)?.[1] ?? 'main';
   html = between(html, '<!-- tempos:inicio -->', '<!-- tempos:fim -->', `    <script>window.TAKES = ${JSON.stringify({ total, frases: tempos })};</script>`) ?? html;
+  // câmera: bloco no fim da página, depois do script que cria a linha do tempo principal (roda em seguida, sem esperar)
+  const camBlock = moves ? `<!-- camera:inicio -->\n    <script>\n      (function () {\n        var tl = window.__timelines && window.__timelines[${JSON.stringify(comp)}];\n        var el = document.getElementById("camera");\n        if (!tl || !el) return;\n${moves}\n      })();\n    </script>\n    <!-- camera:fim -->` : '';
+  const old = /\s*<!-- camera:inicio -->[\s\S]*?<!-- camera:fim -->/;
+  html = html.replace(old, '');
+  if (camBlock) html = html.replace(/<\/body>/i, `    ${camBlock}\n  </body>`);
 
   // duração total e tudo o que estiver preso a uma frase
   html = html.replace(/<[^>]*\bdata-takes-total\b[^>]*>/g, (tag) => tag.replace(/data-duration="[^"]*"/, `data-duration="${total}"`));
