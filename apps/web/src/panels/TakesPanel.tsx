@@ -3,7 +3,7 @@ import { Check, Clapperboard, Loader2, Minus, Play, Plus, Send, Sparkles, Square
 import { useStore } from '../lib/store';
 import { api, getToken } from '../lib/api';
 import type { MotionProject } from './MotionStudio';
-import { MotionLibrary } from './MotionLibrary';
+import { MotionLibrary, useCatalog } from './MotionLibrary';
 
 /**
  * Escolha de take por frase e estilo de legenda, ao lado da prévia do HyperFrames. O funcionário decupa (takes.json) e
@@ -42,9 +42,16 @@ export function TakesPanel({ p }: { p: MotionProject }) {
 
   const post = async (what: string, body: object, key: string) => {
     setBusy(key);
-    try { setSt(await api(`${base}/takes/${what}`, { body: { dir: p.dir, ...body } })); } catch (e) { notify((e as Error).message); }
+    let ok = true;
+    try { setSt(await api(`${base}/takes/${what}`, { body: { dir: p.dir, ...body } })); } catch (e) { notify((e as Error).message); ok = false; }
     setBusy(null);
+    return ok;
   };
+  const applyCaption = st?.takes ? async (name: string) => {
+    const ok = await post('estilo', { estilo: `hf:${name}` }, `est:hf:${name}`);
+    if (ok) notify('Legenda aplicada. A prévia atualiza em instantes.');
+    return ok;
+  } : undefined;
 
   /** Toca só o trecho do take (um player para o painel inteiro). */
   const play = (f: Frase, t: Take) => {
@@ -95,7 +102,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
         <button role="tab" aria-selected={tab === 'biblioteca'} className={tab === 'biblioteca' ? 'active' : ''} onClick={() => setTab('biblioteca')}>Biblioteca</button>
       </div>
       <video ref={player} className="takes-player" onTimeUpdate={onTime} onPause={() => setPlaying(null)} playsInline controls={!!playing} hidden={!playing} />
-      {tab === 'biblioteca' ? <MotionLibrary p={p} /> : tab === 'takes' ? (
+      {tab === 'biblioteca' ? <MotionLibrary p={p} applyCaption={applyCaption} /> : tab === 'takes' ? (
         !st.takes ? (
           <div className="takes-empty">
             <Clapperboard size={20} />
@@ -238,6 +245,7 @@ function Legendas({ st, p, busy, onPick, onCreated }: { st: TakesState; p: Motio
           </button>
         );
       })}
+      <HfCaptions current={current} disabled={!st.takes || !!busy} busy={busy} onPick={(name) => onPick(`hf:${name}`)} />
       {!creating ? (
         <button type="button" className="ghost" onClick={() => setCreating(true)}><Sparkles size={14} /> Novo estilo a partir de referências</button>
       ) : (
@@ -256,5 +264,28 @@ function Legendas({ st, p, busy, onPick, onCreated }: { st: TakesState; p: Motio
         </div>
       )}
     </div>
+  );
+}
+
+/** Legendas prontas do HyperFrames que o Office preenche sozinho com as palavras dos takes (aplica na hora). */
+function HfCaptions({ current, disabled, busy, onPick }: { current: string | null; disabled: boolean; busy: string | null; onPick: (name: string) => void }) {
+  const office = useStore((s) => s.office)!;
+  const { items } = useCatalog(office.id);
+  const auto = (items ?? []).filter((i) => i.auto);
+  if (!auto.length) return null;
+  return (
+    <>
+      <span className="small muted legend-sep">Do HyperFrames · aplica na hora</span>
+      {auto.map((i) => {
+        const id = `hf:${i.name}`;
+        return (
+          <button type="button" key={i.name} className={`style-row ${current === id ? 'on' : ''}`} disabled={disabled} onClick={() => onPick(i.name)}>
+            {i.preview?.poster ? <img className="style-sample" src={i.preview.poster} alt="" loading="lazy" style={{ objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span className="style-sample pending">Aa</span>}
+            <div className="style-info"><b>{i.title.replace(/^Caption\s*/i, '')}</b><span className="small muted">{i.description}</span></div>
+            {busy === `est:${id}` ? <Loader2 className="spin" size={14} /> : current === id ? <Check size={14} /> : null}
+          </button>
+        );
+      })}
+    </>
   );
 }

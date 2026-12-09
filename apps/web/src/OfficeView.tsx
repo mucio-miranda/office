@@ -317,6 +317,24 @@ function PageTitle() {
 function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: () => void }) {
   const { panel, open, demands, jobs, user, office, leaveOffice, send } = useStore();
   const [status, setStatus] = useState<'disponivel' | 'ocupado' | 'foco' | 'ausente'>('disponivel');
+  // ordem do menu: cada pessoa arrasta os itens para onde quiser (lembrado neste computador)
+  const [navOrder, setNavOrder] = usePersisted<string>('office.nav.order', '');
+  const [dragNav, setDragNavState] = useState<string | null>(null);
+  const dragRef = useRef<string | null>(null);
+  const setDragNav = (k: string | null) => { dragRef.current = k; setDragNavState(k); };
+  const [overNav, setOverNav] = useState<string | null>(null);
+  const navItems = useMemo(() => {
+    const order = navOrder.split(',').filter(Boolean);
+    const rank = (k: string) => { const i = order.indexOf(k); return i < 0 ? order.length + NAV.findIndex((n) => n.key === k) : i; };
+    return [...NAV].sort((a, b) => rank(a.key) - rank(b.key));
+  }, [navOrder]);
+  const dropNav = (target: string) => {
+    const from = dragRef.current;
+    if (!from || from === target) return;
+    const keys = navItems.map((n) => n.key).filter((k) => k !== from);
+    keys.splice(keys.indexOf(target), 0, from);
+    setNavOrder(keys.join(','));
+  };
   const openCount = demands.filter((d) => d.status !== 'entregue').length;
   // o que está parado esperando uma pessoa: decisão pedida no meio ou aprovação
   const deskCount = demands.filter((d) => jobs.some((j) => j.demandId === d.id && j.status === 'aguardando') || (d.stage === 'aprovacao' && d.status === 'aprovacao' && !jobs.some((j) => j.demandId === d.id && ['fila', 'rodando'].includes(j.status)))).length;
@@ -336,8 +354,19 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: (
           <button className="nav-item" onClick={onSearch} title="Buscar (Ctrl K)"><Search size={16} /> Buscar <kbd>Ctrl K</kbd></button>
         </nav>
         <nav className="nav">
-          {NAV.filter((n) => n.id !== 'financeiro' || canSeeFinance(office?.role)).map((n) => (
-            <button key={n.label} className={`nav-item ${panel === n.id ? 'active' : ''}`} {...linkProps((nt) => go(n.id, undefined, nt))} title={`${n.label} (Ctrl+clique: nova aba)`}>
+          {navItems.filter((n) => n.id !== 'financeiro' || canSeeFinance(office?.role)).map((n) => (
+            <button
+              key={n.label}
+              className={`nav-item ${panel === n.id ? 'active' : ''} ${dragNav === n.key ? 'dragging' : ''} ${overNav === n.key && dragNav !== n.key ? 'drop' : ''}`}
+              {...linkProps((nt) => go(n.id, undefined, nt))}
+              title={`${n.label} (Ctrl+clique: nova aba; arraste para mudar a ordem)`}
+              draggable
+              onDragStart={(e) => { setDragNav(n.key); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.label); }}
+              onDragOver={(e) => { if (!dragRef.current) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverNav(n.key); }}
+              onDragLeave={() => setOverNav((o) => (o === n.key ? null : o))}
+              onDrop={(e) => { e.preventDefault(); dropNav(n.key); setDragNav(null); setOverNav(null); }}
+              onDragEnd={() => { setDragNav(null); setOverNav(null); }}
+            >
               <n.icon size={16} /> {n.label}
               {n.id === 'demandas' && openCount > 0 && <span className="count">{openCount}</span>}
               {n.id === 'mesa' && deskCount > 0 && <span className="count">{deskCount}</span>}

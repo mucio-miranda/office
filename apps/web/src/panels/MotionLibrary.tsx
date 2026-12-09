@@ -10,12 +10,13 @@ import type { MotionProject } from './MotionStudio';
  * As prévias vêm do servidor do HyperFrames; o material do cliente não sai da máquina.
  */
 
-interface Item {
+export interface CatalogItem {
+  auto?: boolean;
   name: string; type: 'block' | 'component'; title: string; description: string; tags: string[];
   dimensions?: { width: number; height: number }; duration?: number; preview?: { video?: string; poster?: string };
 }
 
-const FILTERS: { id: string; label: string; test: (i: Item) => boolean }[] = [
+const FILTERS: { id: string; label: string; test: (i: CatalogItem) => boolean }[] = [
   { id: 'tudo', label: 'Tudo', test: () => true },
   { id: 'legenda', label: 'Legendas', test: (i) => i.tags.includes('captions') },
   { id: 'transicao', label: 'Transições', test: (i) => i.tags.some((t) => t === 'transition' || t === 'transition-primitive') },
@@ -26,13 +27,23 @@ const FILTERS: { id: string; label: string; test: (i: Item) => boolean }[] = [
 ];
 
 // catálogo guardado entre aberturas do painel (o servidor também guarda)
-let cache: Item[] | null = null;
+let cache: CatalogItem[] | null = null;
+let loading: Promise<CatalogItem[]> | null = null;
+export function useCatalog(officeId: string) {
+  const [items, setItems] = useState<CatalogItem[] | null>(cache);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (cache) return;
+    loading ??= api<{ items: CatalogItem[] }>(`/api/offices/${officeId}/motion/catalogo`).then((r) => (cache = r.items)).finally(() => { loading = null; });
+    loading.then(setItems, (e: Error) => setErr(e.message));
+  }, [officeId]);
+  return { items, err };
+}
 
-export function MotionLibrary({ p }: { p: MotionProject }) {
+export function MotionLibrary({ p, applyCaption }: { p: MotionProject; applyCaption?: (name: string) => Promise<boolean> }) {
   const office = useStore((s) => s.office)!;
   const notify = useStore((s) => s.notify);
-  const [items, setItems] = useState<Item[] | null>(cache);
-  const [err, setErr] = useState<string | null>(null);
+  const { items, err } = useCatalog(office.id);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('tudo');
   const [open, setOpen] = useState<string | null>(null);
@@ -40,13 +51,6 @@ export function MotionLibrary({ p }: { p: MotionProject }) {
   const [busy, setBusy] = useState(false);
   // algumas prévias do catálogo não abrem (o servidor deles recusa): cai no marcador
   const [broken, setBroken] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (cache) return;
-    api<{ items: Item[] }>(`/api/offices/${office.id}/motion/catalogo`)
-      .then((r) => { cache = r.items; setItems(r.items); })
-      .catch((e: Error) => setErr(e.message));
-  }, [office.id]);
 
   const shown = useMemo(() => {
     if (!items) return [];
@@ -56,8 +60,15 @@ export function MotionLibrary({ p }: { p: MotionProject }) {
       .sort((a, b) => Number(!!b.preview) - Number(!!a.preview));
   }, [items, q, filter]);
 
-  const use = async (it: Item) => {
+  const use = async (it: CatalogItem) => {
     setBusy(true);
+    // legenda pronta com projeto de takes: o Office aplica na hora, sem passar pelo funcionário
+    if (it.auto && applyCaption) {
+      const ok = await applyCaption(it.name);
+      setBusy(false);
+      if (ok) { setOpen(null); return; }
+      setBusy(true);
+    }
     try {
       const r = await api<{ arquivos: string[]; snippet: string | null }>(`/api/offices/${office.id}/motion/catalogo/usar`, { body: { dir: p.dir, nome: it.name } });
       if (p.clientId) {
@@ -104,9 +115,9 @@ export function MotionLibrary({ p }: { p: MotionProject }) {
               <div className="lib-detail">
                 {it.preview?.video && !broken.has(`v:${it.name}`) && <video onError={() => setBroken((b) => new Set(b).add(`v:${it.name}`))} src={it.preview.video} poster={it.preview.poster} autoPlay muted loop playsInline className="lib-video" />}
                 <span className="small">{it.description}</span>
-                <label className="small">Onde encaixar (opcional)
+                {it.auto && applyCaption ? <span className="small take-in">Legenda aplicada na hora com as palavras dos takes</span> : <label className="small">Onde encaixar (opcional)
                   <input value={onde} onChange={(e) => setOnde(e.target.value)} placeholder="Ex.: entre a frase 2 e a 3; no título do começo" maxLength={300} />
-                </label>
+                </label>}
                 <button className="primary" disabled={busy} onClick={() => use(it)}>
                   {busy ? <Loader2 className="spin" size={14} /> : <Plus size={14} />} Usar neste vídeo
                 </button>

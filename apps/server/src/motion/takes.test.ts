@@ -115,3 +115,48 @@ test('takes: o que o funcionário acrescentou ao takes.json fica', () => {
     assert.equal(back.observacao, 'gravado no escritório');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('estilo de legenda do HyperFrames recebe as palavras, os grupos e o quadro do vídeo', async () => {
+  const { hfCaptionHtml } = await import('./takes.ts');
+  const src = `<!doctype html><html><head><meta name="viewport" content="width=1920, height=1080" /><style>
+html, body { width: 1920px; height: 1080px; } #matrix-decode { width: 1920px; height: 1080px; } .sc-group { bottom: 120px; }
+</style></head><body>
+<div
+      id="matrix-decode"
+      data-composition-id="caption-matrix-decode"
+      data-start="0"
+      data-duration="8"
+      data-width="1920"
+      data-height="1080"
+    ><div id="sc-container"></div></div>
+<script>
+        var WORDS = [
+          { text: "Every", start: 0.0, end: 0.3 },
+          { text: "great", start: 0.3, end: 0.55 },
+        ];
+        var KEYWORDS = new Set([8, 12]); // exemplo
+        var GROUPS = [
+          { wordStart: 0, wordEnd: 1, start: 0.0, end: 1.35 },
+        ];
+        var size = fitFontSize(groupText, 96, "700", "'Space Grotesk', sans-serif", 1760);
+        window.__timelines["caption-matrix-decode"] = tl;
+</script></body></html>`;
+  const groups = [
+    { ini: 0.3, fim: 1.2, words: [{ p: 'O', ini: 0.3, fim: 0.4, dest: false }, { p: 'ano', ini: 0.4, fim: 0.7, dest: true }] },
+    { ini: 1.2, fim: 2, words: [{ p: 'acabou.', ini: 1.2, fim: 1.8, dest: false }] },
+  ];
+  const out = hfCaptionHtml(src, groups, 1080, 1920, 2);
+  assert.match(out, /var WORDS = \[\{"text":"O","start":0.3,"end":0.4\},\{"text":"ano"/);
+  assert.match(out, /var GROUPS = \[\{"wordStart":0,"wordEnd":1,"start":0.3,"end":1.2\},\{"wordStart":2,"wordEnd":2/);
+  assert.match(out, /var KEYWORDS = new Set\(\[1\]\);/);
+  assert.match(out, /data-composition-id="legendas"/);
+  assert.match(out, /id="legendas"/);
+  assert.match(out, /#legendas \{ width: 1080px; height: 1920px; \}/);
+  assert.match(out, /window.__timelines\["legendas"\]/);
+  assert.match(out, /data-duration="2"/);
+  assert.match(out, /data-width="1080"[\s\S]*data-height="1920"/);
+  assert.match(out, /sans-serif", 900\)/);
+  assert.match(out, /bottom: 634px;/);
+  assert.doesNotMatch(out, /width: 1920px|caption-matrix-decode"/);
+  assert.throws(() => hfCaptionHtml(src.replace(/start: [\d.]+, end: [\d.]+ /g, ''), groups, 1080, 1920, 2), /não aceita/);
+});

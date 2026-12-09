@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import http from 'node:http';
@@ -97,6 +97,34 @@ export async function hfAdd(dir: string, name: string): Promise<{ files: string[
   const r = j?.result ?? j ?? {};
   const files: string[] = (r.written ?? []).map((f: any) => (typeof f === 'string' ? f : f?.path)).filter(Boolean);
   return { files, snippet: typeof r.snippet === 'string' ? r.snippet : null, out: out.slice(-2000) };
+}
+
+/**
+ * Estilos de legenda prontos guardados na pasta de ferramentas: o primeiro "add" baixa do registro (leva uns 20 s),
+ * depois aplicar no projeto é só copiar o arquivo. Baixa todos de uma vez na primeira vez que alguém pede.
+ */
+const CAPTION_CACHE = path.join(HF_DIR, 'legendas');
+let captionsLoading: Promise<void> | null = null;
+export function hfCaptionCache(names: string[]): Promise<void> {
+  const missing = names.filter((n) => !existsSync(path.join(CAPTION_CACHE, 'compositions', 'components', `${n}.html`)));
+  if (!missing.length) return Promise.resolve();
+  captionsLoading ??= (async () => {
+    mkdirSync(CAPTION_CACHE, { recursive: true });
+    if (!existsSync(path.join(CAPTION_CACHE, 'index.html'))) writeFileSync(path.join(CAPTION_CACHE, 'index.html'), '<!doctype html><html><body></body></html>');
+    const { code, out, err } = await run(['add', ...missing, '--dir', CAPTION_CACHE, '--no-clipboard', '--json'], 180_000);
+    if (code !== 0 && !missing.some((n) => existsSync(path.join(CAPTION_CACHE, 'compositions', 'components', `${n}.html`)))) throw new Error((err || out).trim().slice(-300) || 'Falha ao baixar os estilos de legenda.');
+  })().finally(() => { captionsLoading = null; });
+  return captionsLoading;
+}
+/** Copia um estilo de legenda pronto para o projeto (compositions/components/<nome>.html). */
+export async function hfCaptionInstall(dir: string, name: string, all: string[]) {
+  const dst = path.join(dir, 'compositions', 'components', `${name}.html`);
+  if (existsSync(dst)) return;
+  await hfCaptionCache(all);
+  const src = path.join(CAPTION_CACHE, 'compositions', 'components', `${name}.html`);
+  if (!existsSync(src)) { await hfAdd(dir, name); return; }
+  mkdirSync(path.dirname(dst), { recursive: true });
+  copyFileSync(src, dst);
 }
 
 let installing: Promise<void> | null = null;

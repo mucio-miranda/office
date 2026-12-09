@@ -7,8 +7,8 @@ import { all, one } from '../db.ts';
 import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HF_VERSION, findProjects, hfAdd, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
-import { applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
+import { HF_VERSION, findProjects, hfAdd, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
+import { HF_CAPTIONS_AUTO, applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
 import { sendMedia } from './api.ts';
 
 /**
@@ -80,7 +80,8 @@ export function registerMotion(app: FastifyInstance) {
   app.get(`${base}/catalogo`, async (req, reply) => {
     if (!requireMember(req, reply)) return;
     if (!hfInstalled()) return reply.code(409).send({ error: 'HyperFrames não instalado.' });
-    try { return { items: await hfCatalog() }; } catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
+    hfCaptionCache(HF_CAPTIONS_AUTO).catch(() => {});
+    try { return { items: (await hfCatalog()).map((i) => ({ ...i, auto: HF_CAPTIONS_AUTO.includes(i.name) })) }; } catch (e) { return reply.code(502).send({ error: (e as Error).message }); }
   });
 
   /** Instala um item do catálogo no projeto; o pedido para encaixar vai pela conversa do cliente (feito pela tela). */
@@ -164,11 +165,22 @@ export function registerMotion(app: FastifyInstance) {
     f.ajuste = { ini: Math.round(b.data.ini * 100) / 100, fim: Math.round(b.data.fim * 100) / 100 };
   }));
 
-  app.post(`${base}/takes/estilo`, (req, reply) => change(req, reply, (doc) => {
-    const b = z.object({ estilo: z.string().max(120).nullable() }).safeParse(req.body);
-    if (!b.success) return 'Pedido inválido.';
-    doc.estilo = b.data.estilo;
-  }));
+  app.post(`${base}/takes/estilo`, async (req, reply) => {
+    const b = z.object({ dir: z.string(), estilo: z.string().max(120).nullable() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Pedido inválido.' });
+    const estilo = b.data.estilo;
+    // estilo pronto do HyperFrames: instala no projeto (uma vez) e o Office preenche com as palavras dos takes
+    if (estilo?.startsWith('hf:')) {
+      if (!requireWorker(req, reply)) return;
+      const name = estilo.slice(3);
+      if (!HF_CAPTIONS_AUTO.includes(name)) return reply.code(400).send({ error: 'Este estilo do HyperFrames não aceita o texto automático.' });
+      const dir = await project(req, reply, b.data.dir);
+      if (!dir) return;
+      if (!readTakes(dir)) return reply.code(404).send({ error: 'Este projeto não tem takes.json.' });
+      try { await hfCaptionInstall(dir, name, HF_CAPTIONS_AUTO); } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+    }
+    return change(req, reply, (doc) => { doc.estilo = estilo; });
+  });
 
   app.post(`${base}/takes/aplicar`, (req, reply) => change(req, reply, () => {}));
 

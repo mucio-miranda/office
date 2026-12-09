@@ -262,6 +262,8 @@ hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .tab.active { background: var(--background); color: var(--foreground); border-color: var(--border); margin-bottom: -1px; height: 32px; }
 .tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .tab.drop { background: var(--accent); outline: 1px dashed var(--running); outline-offset: -3px; }
+.nav-item.drop { box-shadow: inset 0 2px 0 var(--running); }
+.nav-item.dragging { opacity: .45; }
 .tab-icon { flex: none; opacity: 0.8; }
 .tab-label { flex: 1; min-width: 0; }
 .tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--running); }
@@ -567,6 +569,7 @@ input.inline { width: 120px; height: 28px; }
 .style-info > * { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .style-sample { flex: none; width: 108px; height: 62px; border: none; border-radius: 6px; pointer-events: none; background: #222; }
 .style-sample.pending { display: grid; place-items: center; color: var(--muted-foreground); background: var(--accent); }
+.legend-sep { margin-top: 6px; font-weight: 600; letter-spacing: .02em; }
 .style-new { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 8px; }
 .style-new label { display: flex; flex-direction: column; gap: 4px; }
 .style-files { flex-direction: row !important; align-items: center; gap: 6px !important; padding: 8px; border-radius: 6px; background: var(--accent); cursor: pointer; }

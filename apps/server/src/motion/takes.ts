@@ -142,7 +142,7 @@ export const slugOf = (name: string) => name.normalize('NFD').replace(/[̀-ͯ]/g
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\w]/g, '');
 
-interface Group { ini: number; fim: number; words: { p: string; ini: number; dest: boolean }[] }
+interface Group { ini: number; fim: number; words: { p: string; ini: number; fim: number; dest: boolean }[] }
 
 /** Palavras do take escolhido no tempo do vídeo, em grupos curtos (quebra também na pontuação). */
 export function captionGroups(doc: TakesDoc, slots: Slot[], perGroup: number): Group[] {
@@ -151,7 +151,7 @@ export function captionGroups(doc: TakesDoc, slots: Slot[], perGroup: number): G
     const f = doc.frases.find((x) => x.id === s.id)!;
     const dest = new Set((f.destaques ?? []).map(norm));
     const words = (s.take.palavras ?? []).filter((w) => w.fim > s.mediaIn + 0.02 && w.ini < s.mediaOut - 0.02)
-      .map((w) => ({ p: w.p, ini: r2(s.ini + Math.max(0, w.ini - s.mediaIn)), dest: dest.has(norm(w.p)) }));
+      .map((w) => ({ p: w.p, ini: r2(s.ini + Math.max(0, w.ini - s.mediaIn)), fim: r2(s.ini + Math.min(w.fim, s.mediaOut) - s.mediaIn), dest: dest.has(norm(w.p)) }));
     let cur: Group | null = null;
     for (const w of words) {
       if (!cur) cur = { ini: w.ini, fim: s.fim, words: [] };
@@ -167,6 +167,49 @@ export function captionGroups(doc: TakesDoc, slots: Slot[], perGroup: number): G
     groups[i].fim = r2(Math.max(groups[i].ini + 0.15, Math.min(slotEnd, next ? next.ini : slotEnd)));
   }
   return groups;
+}
+
+// ------------------------------------------------------------ legendas prontas do HyperFrames
+
+/** Estilos de legenda do catálogo que trazem as palavras numa lista com tempo (o Office troca pelas do vídeo). */
+export const HF_CAPTIONS_AUTO = ['caption-clip-wipe', 'caption-gradient-fill', 'caption-highlight', 'caption-kinetic-slam',
+  'caption-matrix-decode', 'caption-neon-glow', 'caption-particle-burst', 'caption-texture'];
+const HF_PER_GROUP = 3;
+
+/**
+ * Adapta um estilo de legenda do HyperFrames (feito em 1920x1080 com um texto de exemplo) ao vídeo: troca as palavras,
+ * os grupos e as palavras de destaque pelas dos takes, ajusta o tamanho do quadro e a altura da legenda e passa a ser a
+ * composição "legendas" (a mesma que o index.html já chama).
+ */
+export function hfCaptionHtml(src: string, groups: Group[], w: number, h: number, total: number) {
+  const words = groups.flatMap((g) => g.words.map((x) => ({ text: x.p, start: x.ini, end: Math.max(x.fim, r2(x.ini + 0.08)) })));
+  const spans: { wordStart: number; wordEnd: number; start: number; end: number }[] = [];
+  let n = 0;
+  for (const g of groups) { if (!g.words.length) continue; spans.push({ wordStart: n, wordEnd: n + g.words.length - 1, start: g.ini, end: g.fim }); n += g.words.length; }
+  const kw = groups.flatMap((g) => g.words).flatMap((x, i) => (x.dest ? [i] : []));
+  const wordsRe = /var WORDS = \[[\s\S]*?\n\s*\];/;
+  const orig = src.match(wordsRe)?.[0];
+  if (!orig || !/start:/.test(orig)) throw new Error('Este estilo do HyperFrames não aceita o texto automático; peça ao funcionário para adaptar.');
+  let s = src.replace(wordsRe, `var WORDS = ${JSON.stringify(words)};`);
+  s = s.replace(/var GROUPS = \[[\s\S]*?\n\s*\];/, `var GROUPS = ${JSON.stringify(spans)};`);
+  s = s.replace(/var RAW_GROUPS = \[[\s\S]*?\n\s*\];/, `var RAW_GROUPS = ${JSON.stringify(spans.map((g) => [g.wordStart, g.wordEnd]))};`);
+  s = s.replace(/var KEYWORDS = new Set\(\[[^\]]*\]\);/, `var KEYWORDS = new Set(${JSON.stringify(kw)});`);
+  // quadro do vídeo no lugar de 1920x1080
+  s = s.replace(/width=1920, height=1080/g, `width=${w}, height=${h}`)
+    .replace(/\b1920px\b/g, '@@W@@').replace(/\b1080px\b/g, `${h}px`).replace(/@@W@@/g, `${w}px`)
+    .replace(/data-width="1920"/g, `data-width="${w}"`).replace(/data-height="1080"/g, `data-height="${h}"`);
+  const portrait = h > w;
+  const maxW = portrait ? Math.min(900, w - 120) : w - 200;
+  s = s.replace(/(fitFontSize\([^;]*?,\s*)1[5-8]\d\d\)/g, `$1${maxW})`);
+  // vertical: legenda a uns 640 px do pé (fora da boca e da interface do Instagram)
+  if (portrait) s = s.replace(/bottom: (\d{2,3})px;/g, (m, v: string) => (Number(v) >= 80 && Number(v) <= 220 ? `bottom: ${Number(v) + Math.round(h * 0.33) - 120}px;` : m));
+  // passa a ser a composição "legendas"
+  const comp = s.match(/data-composition-id="([^"]+)"/)?.[1];
+  const rootId = s.match(/\sid="([^"]+)"\s+data-composition-id=/)?.[1];
+  if (comp) s = s.split(`data-composition-id="${comp}"`).join('data-composition-id="legendas"').split(`__timelines["${comp}"]`).join('__timelines["legendas"]');
+  if (rootId && rootId !== 'legendas') s = s.split(`id="${rootId}"`).join('id="legendas"').replace(new RegExp(`#${rootId}(?![\\w-])`, 'g'), '#legendas').split(`getElementById("${rootId}")`).join('getElementById("legendas")');
+  s = s.replace(/(data-composition-id="legendas"[\s\S]*?)data-duration="[\d.]+"/, `$1data-duration="${total}"`);
+  return `<!-- gerado pelo Office: estilo ${comp ?? ''} do HyperFrames com as palavras do takes.json. Troque o estilo ou o take no Estúdio, não aqui -->\n${s}`;
 }
 
 const ENTRADA: Record<string, string> = {
@@ -245,7 +288,15 @@ export function applyTakes(dir: string, opts: { rootPath: string }) {
   writeFileSync(indexFile, html, 'utf8');
 
   let legenda: string | null = null;
-  if (doc.estilo) {
+  if (doc.estilo?.startsWith('hf:')) {
+    // estilo de legenda da biblioteca do HyperFrames, instalado no projeto e preenchido com as palavras dos takes
+    const name = doc.estilo.slice(3);
+    const src = path.join(dir, 'compositions', 'components', `${name}.html`);
+    if (!existsSync(src)) throw new Error(`O estilo "${name}" do HyperFrames não está instalado neste projeto.`);
+    const groups = captionGroups(doc, slots, HF_PER_GROUP);
+    writeFileSync(path.join(dir, 'compositions', 'legendas.html'), hfCaptionHtml(readFileSync(src, 'utf8'), groups, w, h, total), 'utf8');
+    legenda = name;
+  } else if (doc.estilo) {
     const style = readStyle(opts.rootPath, doc.estilo);
     if (!style) throw new Error(`Estilo de legenda "${doc.estilo}" não encontrado na biblioteca.`);
     if (style.status === 'aguardando') throw new Error(`O estilo "${style.nome}" ainda está sendo montado.`);
