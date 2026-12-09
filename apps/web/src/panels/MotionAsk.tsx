@@ -16,7 +16,18 @@ export function MotionAsk({ p, frame }: { p: MotionProject; frame: React.RefObje
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  // a prévia é servida pelo próprio Office (mesma origem): dá para ouvir o que ela copia
+  // editor em outro endereço (ver isolated em MotionStudio): o que ele copia chega por mensagem
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      const t = (e.data as { officeHfCopy?: unknown } | null)?.officeHfCopy;
+      if (typeof t === 'string') setCopied(t.slice(0, 8000));
+    };
+    addEventListener('message', on);
+    return () => removeEventListener('message', on);
+  }, [frame]);
+
+  // editor no mesmo endereço (rede e túnel): dá para ouvir o que ele copia direto
   useEffect(() => {
     const el = frame.current;
     if (!el) return;

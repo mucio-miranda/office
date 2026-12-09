@@ -124,6 +124,18 @@ export function MotionHome({ motion, onOpen }: { motion: ReturnType<typeof useMo
 }
 
 /** O editor do HyperFrames dentro do Estúdio. */
+/**
+ * Endereço do editor do HyperFrames. No mesmo endereço do Office ele dividia a linha de execução com o Office (mapa,
+ * conversas ao vivo) e o vídeo travava ou nem aparecia na prévia. Neste computador o Office responde por 127.0.0.1 e
+ * por localhost, que o navegador trata como sites diferentes: o editor abre no outro e ganha um processo só dele.
+ * Pela rede e pelo túnel não há outro nome: fica no mesmo endereço.
+ */
+function isolated(path: string) {
+  const { protocol, hostname, port } = location;
+  const other = hostname === '127.0.0.1' ? 'localhost' : hostname === 'localhost' ? '127.0.0.1' : null;
+  return other ? `${protocol}//${other}${port ? `:${port}` : ''}${path}` : path;
+}
+
 export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBack: () => void; onStopped: () => void }) {
   const office = useStore((s) => s.office);
   const [url, setUrl] = useState<string | null>(null);
@@ -164,7 +176,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
     let alive = true;
     setUrl(null); setErr(null);
     api(`/api/offices/${office!.id}/motion/open`, { body: { dir: p.dir } })
-      .then((r: { url: string }) => { if (alive) setUrl(r.url); })
+      .then((r: { url: string }) => { if (alive) setUrl(isolated(r.url)); })
       .catch((e: Error) => { if (alive) setErr(e.message); });
     return () => { alive = false; };
   }, [p.dir, office]);

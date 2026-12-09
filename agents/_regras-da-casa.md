@@ -46,7 +46,8 @@
   explicativo) se faz no **HyperFrames** (skill `hyperframes`): o projeto fica na pasta do trabalho do cliente
   (`TRABALHOS\<data> <nome>\saida\<projeto>\`, com o `hyperframes.json`), nunca no TMP, para aparecer no Estúdio de vídeo do
   Office, onde a pessoa abre e ajusta no editor. **Logo depois de criar o projeto** (antes de cortar takes ou montar),
-  rode `npx hyperframes preview <pasta> --background --no-open`: ele aparece ao vivo no Estúdio e a pessoa acompanha a
+  rode `npx hyperframes preview <pasta> --background --no-open --no-proxy` (sem o `--no-proxy` o player espera uma cópia
+  leve dos takes que não fica pronta e o vídeo trava ou fica preto): ele aparece ao vivo no Estúdio e a pessoa acompanha a
   montagem; diga o nome do projeto e que ele está no Estúdio de vídeo. O `index.html` que o `hyperframes init` cria grava em
   `window.__timelines["main"]` sem criar o objeto e a prévia quebra ("Cannot set properties of undefined"): antes de
   abrir, ponha `window.__timelines = window.__timelines || {};` na linha de cima. Telemetria desligada (`npx hyperframes telemetry disable`), render

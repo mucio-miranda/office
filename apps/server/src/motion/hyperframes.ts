@@ -312,18 +312,28 @@ export async function warmProject(dir: string, maxMs = 120_000) {
   return Math.round(bytes / 1e6);
 }
 
+/**
+ * Prévias que este Office abriu sem as "versões leves" (--no-proxy). Com elas o player do HyperFrames pede uma cópia
+ * reduzida de cada take, ela fica em "202 ainda gerando" para sempre (o cache dela fica na pasta do projeto, no Drive)
+ * e o vídeo trava ou fica preto. Os takes já são H.264, que o navegador toca direto.
+ */
+const lean = new Set<string>();
+
 /** Liga (ou reaproveita) a prévia de um projeto e devolve o caminho do editor dentro do Office. */
 export async function openPreview(dir: string, officeId: string) {
   if (!hfInstalled()) throw new Error('O HyperFrames ainda não está instalado.');
   const key = keyOf(dir);
   const live = (await livePreviews()).find((p) => p.key === key);
-  if (live) { remember({ ...live, officeId }); warmProject(dir).catch(() => {}); return editorPath(live); }
+  if (live && lean.has(key)) { remember({ ...live, officeId }); warmProject(dir).catch(() => {}); return editorPath(live); }
+  // aberta por uma sessão (npx) ou antes desta versão: reabre sem as versões leves
+  if (live) await run(['preview', dir, '--stop', '--json'], 60_000).catch(() => null);
   await warmProject(dir, 90_000).catch(() => 0);
   let port = 0;
   for (let p = PORTS[0]; p <= PORTS[1] && !port; p++) if (await free(p)) port = p;
   if (!port) throw new Error('Muitas prévias abertas. Feche alguma e tente de novo.');
-  const r = lastJson((await run(['preview', dir, '--background', '--no-open', '--port', String(port), '--json'], 180_000)).out);
+  const r = lastJson((await run(['preview', dir, '--background', '--no-open', '--no-proxy', '--port', String(port), '--json'], 180_000)).out);
   if (!r?.ok || !r.result?.port) throw new Error(r?.error?.message ?? 'A prévia não abriu. Veja se a pasta é um projeto do HyperFrames.');
+  lean.add(key);
   const p: Preview = { key, dir, name: r.result.projectName, port: r.result.port, officeId };
   remember(p);
   return editorPath(p);
@@ -397,6 +407,7 @@ export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Pre
   if (headers.origin && headers.origin !== 'null') headers.origin = origin;
   if (headers.referer) headers.referer = `${origin}/`;
   delete headers.cookie; // a sessão do Office não vai para a prévia
+  if (direct) delete headers['accept-encoding']; // a página do editor recebe o aviso do Copy to Agent (abaixo)
   reply.hijack();
   const up = http.request({ host: '127.0.0.1', port: p.port, path: target.path, method: req.method, headers }, (r) => {
     const h = { ...r.headers };
@@ -407,6 +418,19 @@ export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Pre
     if (direct) {
       const prev = h['set-cookie'] ?? [];
       h['set-cookie'] = [...(Array.isArray(prev) ? prev : [prev]), `hf_key=${p.key}; Path=/; HttpOnly; SameSite=Strict`];
+    }
+    if (direct && String(h['content-type'] ?? '').includes('text/html') && !h['content-encoding']) {
+      // o editor abre em outro endereço (linha de execução própria, ver MotionStudio): o que ele copia para o
+      // funcionário ("Copy to Agent") chega ao Office por mensagem, já que o Office não alcança mais dentro dele
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => {
+        const html = Buffer.concat(chunks).toString('utf8').replace(/<head([^>]*)>/i, (m) => m + COPY_HOOK);
+        delete h['content-length'];
+        reply.raw.writeHead(r.statusCode ?? 502, h);
+        reply.raw.end(html);
+      });
+      return;
     }
     reply.raw.writeHead(r.statusCode ?? 502, h);
     r.pipe(reply.raw);
@@ -421,5 +445,8 @@ export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Pre
   // O 'close' do pedido não serve: num GET ele dispara assim que a entrada termina, antes da resposta.
   reply.raw.on('close', () => { if (!reply.raw.writableFinished) up.destroy(); });
 }
+
+const COPY_HOOK = `<script>(()=>{try{const c=navigator.clipboard;if(!c||parent===window)return;const o=c.writeText.bind(c);`
+  + `c.writeText=(t)=>{try{parent.postMessage({officeHfCopy:String(t).slice(0,8000)},'*')}catch{}return o(t).catch(()=>{})}}catch{}})()</script>`;
 
 export const previewOffice = (key: string) => previews.get(key)?.officeId ?? null;
