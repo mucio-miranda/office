@@ -117,6 +117,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
+    name: 'video_takes_aplicar',
+    description: 'Monta o projeto do HyperFrames a partir do takes.json (a decupagem: cada frase com os takes candidatos, cortados em assets/takes/). O Office escreve as falas em sequência entre os marcadores <!-- takes:inicio --> e <!-- takes:fim --> do index.html, acerta a duração (elementos com data-takes-total), recalcula o que estiver preso a uma frase (data-frase + data-offset), põe os tempos em window.TAKES e, com um estilo escolhido, gera a legenda. Rode depois de escrever ou mudar o takes.json. A pessoa escolhe os takes no Estúdio de vídeo, e a prévia atualiza na hora.',
+    inputSchema: { type: 'object', properties: { pasta: { type: 'string', description: 'pasta do projeto (a que tem o hyperframes.json e o takes.json), caminho completo' } }, required: ['pasta'] },
+  },
+  {
     name: 'navegador_liberar',
     description: 'Devolve a vez do navegador (Chrome e pasta Downloads, que servem a todos os clientes). Chame quando terminar o tunning e os arquivos baixados já estiverem na pasta do trabalho. Se usar o Chrome de novo, a vez é pedida sozinha.',
     inputSchema: { type: 'object', properties: {} },

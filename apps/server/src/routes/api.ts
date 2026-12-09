@@ -1,6 +1,7 @@
 import { codexExecutable } from '../agents/codex.ts';
 import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
+import { applyTakes } from '../motion/takes.ts';
 import { registerMotion } from './motion.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -276,6 +277,16 @@ export async function api(app: FastifyInstance) {
     if (job && tool === 'segundo_plano_parar') {
       const id = String((req.body as { id?: string } | undefined)?.id ?? '');
       return stopBackground(id, job.id) ? { ok: true, texto: 'Parado.' } : reply.code(404).send({ error: 'Comando não encontrado nesta conversa, ou já terminou.' });
+    }
+    // projeto de vídeo com escolha de take: o Office monta a partir do takes.json (motion/takes.ts)
+    if (job && tool === 'video_takes_aplicar') {
+      const pasta = path.resolve(String((req.body as { pasta?: string } | undefined)?.pasta ?? ''));
+      const office = one<Office>('SELECT * FROM offices WHERE id = ?', job.officeId)!;
+      if (!existsSync(path.join(pasta, 'takes.json'))) return reply.code(404).send({ error: `Não achei ${path.join(pasta, 'takes.json')}.` });
+      try {
+        const r = applyTakes(pasta, { rootPath: office.rootPath });
+        return { ok: true, ...r, texto: `Projeto montado: ${r.frases} frases, ${r.total} s${r.legenda ? `, legenda no estilo "${r.legenda}"` : ''}. A pessoa escolhe os takes e o estilo no Estúdio de vídeo (o projeto aparece lá), e cada troca já remonta o projeto.` };
+      } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
     }
     if (!job?.clientId) return reply.code(401).send({ error: 'Tarefa encerrada ou sem cliente.' });
     if (tool === 'pedir_comando') {
@@ -2331,7 +2342,7 @@ export async function api(app: FastifyInstance) {
 }
 
 /** Envia um arquivo de mídia com suporte a Range, para o <video> conseguir pular no tempo. */
-function sendMedia(req: FastifyRequest, reply: FastifyReply, file: string) {
+export function sendMedia(req: FastifyRequest, reply: FastifyReply, file: string) {
   const size = statSync(file).size;
   const ext = path.extname(file).toLowerCase();
   const text = 'text/plain; charset=utf-8';

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Clapperboard, Download, FolderOpen, Loader2, Radio, RefreshCw, Square } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Radio, RefreshCw, Square } from 'lucide-react';
+import { usePersisted } from '../lib/persisted';
+import { TakesPanel } from './TakesPanel';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import { desktop } from '../lib/desktop';
@@ -125,6 +127,8 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
   const office = useStore((s) => s.office);
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // painel de takes e legenda ao lado da prévia (fica aberto ou fechado como a pessoa deixou)
+  const [side, setSide] = usePersisted<boolean>('office.motion.takes', true);
   useEffect(() => {
     let alive = true;
     setUrl(null); setErr(null);
@@ -140,15 +144,19 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
         <b>{p.name}</b>
         <span className="muted">{p.clientName ?? 'sem cliente'}</span>
         <span className="spacer" />
+        <button className={`ghost ${side ? 'active' : ''}`} aria-pressed={side} onClick={() => setSide(!side)} title="Escolher o take de cada frase e o estilo da legenda"><ListVideo size={14} /> Takes e legenda</button>
         {desktop && <button className="ghost" onClick={() => desktop!.openPath(p.dir)}><FolderOpen size={14} /> Pasta</button>}
         <button className="ghost" title="Fecha a prévia deste projeto (o projeto continua na pasta)" onClick={async () => {
           await api(`/api/offices/${office!.id}/motion/stop`, { body: { dir: p.dir } }).catch(() => {});
           onStopped();
         }}><Square size={14} /> Fechar prévia</button>
       </div>
-      {err ? <div className="studio-empty"><span className="error">{err}</span></div>
-        : url ? <iframe className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
-        : <div className="studio-empty"><span className="row gap"><Loader2 className="spin" size={16} /> Abrindo a prévia…</span></div>}
+      <div className="motion-body">
+        {err ? <div className="studio-empty"><span className="error">{err}</span></div>
+          : url ? <iframe className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
+          : <div className="studio-empty"><span className="row gap"><Loader2 className="spin" size={16} /> Abrindo a prévia…</span></div>}
+        {side && <TakesPanel key={p.dir} p={p} />}
+      </div>
     </div>
   );
 }

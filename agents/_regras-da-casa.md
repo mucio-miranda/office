@@ -48,6 +48,32 @@
   Office, onde a pessoa abre e ajusta no editor. Para mostrar a prévia, rode `npx hyperframes preview <pasta> --background
   --no-open` e diga que o projeto está no Estúdio de vídeo. Telemetria desligada (`npx hyperframes telemetry disable`), render
   sempre local; nunca use o Share, o "Make editing easier" nem outro serviço do HeyGen com material de cliente.
+- **Vídeo falado com vários takes: a pessoa escolhe o take no Estúdio** (desde 09/12/2026). A IA errava o melhor take.
+  1. Antes de editar, liste na conversa quantos vídeos/roteiros o pedido tem e as frases de cada um. Edite **um vídeo por
+     vez** e só siga para o próximo quando a pessoa fechar o atual no Estúdio.
+  2. Decupe cada frase do roteiro: ache **todas** as tentativas (ilhas de fala, nunca o Whisper do clipe inteiro), confira a
+     boca (`verificar_boca.py`) e corte cada tentativa num arquivo próprio em `assets/takes/<frase>-<take>.mp4`, com 0,3 s de
+     folga antes e depois e a voz já tratada.
+  3. Escreva `takes.json` na raiz do projeto do HyperFrames: `{"frases": [{"id": "f01", "texto": "<frase do roteiro>",
+     "destaques": ["palavra"], "recomendado": "t2", "takes": [{"id": "t1", "arquivo": "assets/takes/f01-t1.mp4",
+     "inicio": 0.3, "fim": 2.1, "fala": "<o que foi dito>", "nota": "<frase completa? tropeço? boca? energia>",
+     "palavras": [{"p": "E", "ini": 0.3, "fim": 0.4}]}]}], "estilo": null}` (tempos em segundos dentro do arquivo do take;
+     `estilo` = pasta do estilo de legenda da biblioteca, ou null para você mesmo fazer a legenda).
+  4. No `index.html`, as falas entram entre `<!-- takes:inicio -->` e `<!-- takes:fim -->` (não escreva nada ali: é do
+     Office). Ponha `data-takes-total` no `#main` e em toda camada que dura o vídeo inteiro; prenda efeito sonoro, cartela e
+     destaque a uma frase com `data-frase="f03" data-offset="0.4"` (offset negativo conta do fim da frase); zoom e animação
+     leem `window.TAKES.frases.f03.ini/fim` (bloco entre `<!-- tempos:inicio -->` e `<!-- tempos:fim -->`). Nada de tempo fixo
+     solto: a duração muda a cada troca de take.
+  5. Rode `video_takes_aplicar` com a pasta do projeto, abra a prévia e diga à pessoa para escolher os takes em
+     **Estúdio de vídeo > projeto > Takes e legenda**. Ela troca, ajusta início e fim, e a prévia atualiza na hora; quando
+     ela clicar "Pronto", chegam as escolhas: renderize pelo segundo plano e siga para o próximo vídeo. Take recomendado
+     que ela trocou é aprendizado: veja a diferença e registre o padrão na skill de edição (com permissão para as skills).
+- **Estilo de legenda** (biblioteca da agência, `AGENCIA\BIBLIOTECA\ESTILOS DE LEGENDA\<nome>\`): a pessoa envia as
+  referências pelo Estúdio e pede o estilo na conversa. Olhe cada referência (vídeo: skill `assistir-video`) e escreva o
+  `estilo.json` da pasta: `{"nome", "descricao", "css", "fontes": [{"familia", "arquivo": "fontes/X.ttf", "estilo", "peso"}],
+  "palavrasPorGrupo": 3, "posicaoY": 1100, "animacao": "pop" | "subir" | "palavra" | "nenhuma", "maiusculas": false,
+  "status": "pronto"}`. O `css` estiliza `.linha` (o grupo de palavras na tela), `.pal` (cada palavra) e `.dest` (palavra
+  destacada); fontes de licença livre (Google Fonts) copiadas para `fontes\`. Deixe `status: "aguardando"` até terminar.
 - **Memória do cliente** (`CLAUDE.md` na pasta do cliente, lida sozinha em toda conversa ali): o cliente pode ter várias
   sessões abertas ao mesmo tempo, e uma não vê a conversa da outra; só a memória passa de uma para outra. Por isso, quando a
   pessoa corrigir algo que vale além desta peça (gosto do cliente, regra de marca, "nunca faça X", onde fica tal arquivo),

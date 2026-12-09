@@ -4,7 +4,12 @@ import { z } from 'zod';
 import type { Client, Office } from '@office/shared';
 import { membership, requireMember, requireWorker } from '../auth.ts';
 import { all, one } from '../db.ts';
+import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { HF_VERSION, findProjects, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview } from '../motion/hyperframes.ts';
+import { applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
+import { sendMedia } from './api.ts';
 
 /**
  * Estúdio de motion (HyperFrames): lista os projetos dos clientes (ao vivo e recentes), instala o HyperFrames e
@@ -68,5 +73,118 @@ export function registerMotion(app: FastifyInstance) {
     if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado.' });
     await stopPreview(dir);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------------ takes por frase
+
+  /** Projeto conhecido a partir do `dir` do pedido (query ou corpo), ou responde o erro. */
+  const project = async (req: FastifyRequest, reply: any, raw: unknown) => {
+    const dir = typeof raw === 'string' && raw.length >= 3 && raw.length <= 1000 ? path.resolve(raw) : null;
+    if (!dir || !(await known(req, dir))) { reply.code(404).send({ error: 'Projeto não encontrado.' }); return null; }
+    return dir;
+  };
+  const state = (dir: string, rootPath: string) => {
+    const doc = readTakes(dir);
+    if (!doc) return { takes: null, estilos: listStyles(rootPath) };
+    const { slots, total } = slotsOf(doc);
+    return { takes: doc, slots: slots.map((s) => ({ id: s.id, ini: s.ini, fim: s.fim, take: s.take.id })), total, estilos: listStyles(rootPath) };
+  };
+  /** Muda o takes.json, remonta o projeto (a prévia do HyperFrames atualiza sozinha) e devolve o estado novo. */
+  const change = async (req: FastifyRequest, reply: any, mutate: (doc: NonNullable<ReturnType<typeof readTakes>>) => string | void) => {
+    if (!requireWorker(req, reply)) return;
+    const b = (req.body ?? {}) as { dir?: string };
+    const dir = await project(req, reply, b.dir);
+    if (!dir) return;
+    const { office } = ctx(req);
+    try {
+      const doc = readTakes(dir);
+      if (!doc) return reply.code(404).send({ error: 'Este projeto não tem takes.json.' });
+      const err = mutate(doc);
+      if (err) return reply.code(400).send({ error: err });
+      writeTakes(dir, doc);
+      const r = applyTakes(dir, { rootPath: office.rootPath });
+      return { ...state(dir, office.rootPath), aplicado: r };
+    } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
+  };
+
+  app.get(`${base}/takes`, async (req, reply) => {
+    if (!requireMember(req, reply)) return;
+    const dir = await project(req, reply, (req.query as { dir?: string }).dir);
+    if (!dir) return;
+    try { return state(dir, ctx(req).office.rootPath); } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
+  });
+
+  // arquivo de um take, para o mini player do painel (só dentro do projeto)
+  app.get(`${base}/takes/arquivo`, async (req, reply) => {
+    if (!requireMember(req, reply)) return;
+    const q = req.query as { dir?: string; rel?: string };
+    const dir = await project(req, reply, q.dir);
+    if (!dir) return;
+    const file = path.resolve(dir, String(q.rel ?? ''));
+    if (!file.toLowerCase().startsWith(dir.toLowerCase() + path.sep) || !existsSync(file)) return reply.code(404).send({ error: 'Take não encontrado.' });
+    reply.header('Cache-Control', 'private, max-age=300');
+    return sendMedia(req, reply, file);
+  });
+
+  app.post(`${base}/takes/escolher`, (req, reply) => change(req, reply, (doc) => {
+    const b = z.object({ frase: z.string(), take: z.string() }).safeParse(req.body);
+    if (!b.success) return 'Pedido inválido.';
+    const f = doc.frases.find((x) => x.id === b.data.frase);
+    if (!f || !f.takes.some((t) => t.id === b.data.take)) return 'Frase ou take não encontrado.';
+    f.escolhido = b.data.take;
+    delete f.ajuste; // corte fino era do take anterior
+  }));
+
+  app.post(`${base}/takes/ajuste`, (req, reply) => change(req, reply, (doc) => {
+    const b = z.object({ frase: z.string(), ini: z.number().min(-3).max(3), fim: z.number().min(-3).max(3) }).safeParse(req.body);
+    if (!b.success) return 'Pedido inválido.';
+    const f = doc.frases.find((x) => x.id === b.data.frase);
+    if (!f) return 'Frase não encontrada.';
+    f.ajuste = { ini: Math.round(b.data.ini * 100) / 100, fim: Math.round(b.data.fim * 100) / 100 };
+  }));
+
+  app.post(`${base}/takes/estilo`, (req, reply) => change(req, reply, (doc) => {
+    const b = z.object({ estilo: z.string().max(120).nullable() }).safeParse(req.body);
+    if (!b.success) return 'Pedido inválido.';
+    doc.estilo = b.data.estilo;
+  }));
+
+  app.post(`${base}/takes/aplicar`, (req, reply) => change(req, reply, () => {}));
+
+  // ------------------------------------------------------------ estilos de legenda
+
+  app.get(`${base}/estilos`, async (req, reply) => {
+    if (!requireMember(req, reply)) return;
+    return { pasta: stylesDir(ctx(req).office.rootPath), estilos: listStyles(ctx(req).office.rootPath) };
+  });
+
+  // estilo novo: cria a pasta com o estilo.json "aguardando"; as referências sobem depois, uma por pedido
+  app.post(`${base}/estilos`, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const b = z.object({ nome: z.string().trim().min(2).max(80), descricao: z.string().max(600).optional() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Dê um nome ao estilo.' });
+    const root = stylesDir(ctx(req).office.rootPath);
+    let slug = slugOf(b.data.nome);
+    for (let n = 2; existsSync(path.join(root, slug)); n++) slug = `${slugOf(b.data.nome)} ${n}`;
+    const dir = path.join(root, slug);
+    mkdirSync(path.join(dir, 'referencias'), { recursive: true });
+    mkdirSync(path.join(dir, 'fontes'), { recursive: true });
+    writeFileSync(path.join(dir, 'estilo.json'), `${JSON.stringify({ nome: b.data.nome, descricao: b.data.descricao ?? '', css: '', status: 'aguardando', referencias: [] }, null, 2)}\n`, 'utf8');
+    return { slug, pasta: dir };
+  });
+
+  // o corpo chega como stream: o leitor de application/octet-stream é registrado em api.ts, no mesmo escopo
+  app.post(`${base}/estilos/:slug/referencia`, { bodyLimit: 200 * 1024 * 1024 }, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const { slug } = req.params as { slug: string };
+    const root = stylesDir(ctx(req).office.rootPath);
+    const dir = path.join(root, slug, 'referencias');
+    if (!/^[^\\/:*?"<>|.][^\\/:*?"<>|]*$/.test(slug) || !existsSync(dir)) return reply.code(404).send({ error: 'Estilo não encontrado.' });
+    const nome = String((req.query as { nome?: string }).nome ?? 'referencia').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || 'referencia';
+    if (!/\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm)$/i.test(nome)) return reply.code(400).send({ error: 'Envie imagem (png, jpg, webp) ou vídeo (mp4, mov).' });
+    let file = path.join(dir, nome);
+    for (let n = 2; existsSync(file); n++) file = path.join(dir, nome.replace(/(\.[^.]+)$/, ` ${n}$1`));
+    await pipeline(req.body as Readable, createWriteStream(file));
+    return { arquivo: file };
   });
 }
