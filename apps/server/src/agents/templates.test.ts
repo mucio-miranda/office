@@ -24,3 +24,9 @@ test('prospecção: monta lista de leads com a skill, roda os scripts e usa o na
   for (const tool of ['PowerShell(python:*)', 'Bash(python:*)', 'mcp__claude-in-chrome']) assert.ok(nina.allowedTools.includes(tool), tool);
   assert.match(nina.persona, /nunca contata/);
 });
+
+test('modelos: a sessão do cliente pode rodar o HyperFrames (as regras da casa mandam usar)', () => {
+  const sessao = loadTemplates().find((t) => t.slug === 'sessao');
+  assert.ok(sessao?.allowedTools.includes('Bash(npx hyperframes:*)'));
+  assert.ok(sessao?.allowedTools.includes('PowerShell(npx hyperframes:*)'));
+});
