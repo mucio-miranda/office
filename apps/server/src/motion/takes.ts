@@ -286,6 +286,7 @@ ${lines.join('\n')}
   <script>
     const tl = gsap.timeline({ paused: true });
 ${tl.join('\n')}
+    window.__timelines = window.__timelines || {};
     window.__timelines["legendas"] = tl;
   </script>
 </template>
@@ -306,6 +307,8 @@ export function applyTakes(dir: string, opts: { rootPath: string }) {
   const { slots, total } = slotsOf(doc);
   const indexFile = path.join(dir, 'index.html');
   let html = readFileSync(indexFile, 'utf8');
+  // o modelo do `hyperframes init` grava em window.__timelines sem criar o objeto: a prévia quebrava antes de tudo
+  if (!/window\.__timelines\s*=\s*window\.__timelines/.test(html)) html = html.replace(/(\s*)window\.__timelines\[/, '$1window.__timelines = window.__timelines || {};$1window.__timelines[');
 
   const grading = doc.imagem?.grading ? ` data-color-grading="${esc(JSON.stringify(doc.imagem.grading))}"` : '';
   const moves = cameraMoves(doc, slots, total);

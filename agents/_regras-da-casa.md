@@ -47,7 +47,9 @@
   (`TRABALHOS\<data> <nome>\saida\<projeto>\`, com o `hyperframes.json`), nunca no TMP, para aparecer no Estúdio de vídeo do
   Office, onde a pessoa abre e ajusta no editor. **Logo depois de criar o projeto** (antes de cortar takes ou montar),
   rode `npx hyperframes preview <pasta> --background --no-open`: ele aparece ao vivo no Estúdio e a pessoa acompanha a
-  montagem; diga o nome do projeto e que ele está no Estúdio de vídeo. Telemetria desligada (`npx hyperframes telemetry disable`), render
+  montagem; diga o nome do projeto e que ele está no Estúdio de vídeo. O `index.html` que o `hyperframes init` cria grava em
+  `window.__timelines["main"]` sem criar o objeto e a prévia quebra ("Cannot set properties of undefined"): antes de
+  abrir, ponha `window.__timelines = window.__timelines || {};` na linha de cima. Telemetria desligada (`npx hyperframes telemetry disable`), render
   sempre local; nunca use o Share, o "Make editing easier" nem outro serviço do HeyGen com material de cliente.
 - **Vídeo falado com vários takes: a pessoa escolhe o take no Estúdio** (desde 09/12/2026). A IA errava o melhor take.
   1. Antes de editar, liste na conversa quantos vídeos/roteiros o pedido tem e as frases de cada um. Edite **um vídeo por
