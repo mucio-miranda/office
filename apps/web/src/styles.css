@@ -261,7 +261,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .tab:hover { background: var(--accent); color: var(--foreground); }
 .tab.active { background: var(--background); color: var(--foreground); border-color: var(--border); margin-bottom: -1px; height: 32px; }
 .tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.tab.drop { box-shadow: inset 2px 0 0 var(--running); }
+.tab.drop { background: var(--accent); outline: 1px dashed var(--running); outline-offset: -3px; }
 .tab-icon { flex: none; opacity: 0.8; }
 .tab-label { flex: 1; min-width: 0; }
 .tab-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--running); }
