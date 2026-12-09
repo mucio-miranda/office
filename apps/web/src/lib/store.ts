@@ -98,7 +98,8 @@ interface State {
   /** Abas da mais recente para a mais antiga (decide quais ficam montadas por trás). */
   tabRecent: string[];
   /** Abre numa aba nova (ou vai para a aba que já mostra a mesma coisa). */
-  openTab(panel: PanelId, arg?: string | null): void;
+  /** `fresh`: abre outra aba mesmo que já exista uma com a mesma tela (o + e o Ctrl+T). */
+  openTab(panel: PanelId | null, arg?: string | null, opts?: { fresh?: boolean }): void;
   switchTab(id: string): void;
   closeTab(id: string): void;
   moveTab(id: string, to: number): void;
@@ -292,10 +293,10 @@ export const useStore = create<State>((set, get) => ({
     set({ panel, panelArg: arg });
   },
 
-  openTab(panel, arg = null) {
+  openTab(panel, arg = null, opts) {
     if (panel === 'financeiro' && !canSeeFinance(get().office?.role)) return get().notify('O financeiro é só do dono e do ADM.');
     const { tabs } = get();
-    const same = tabs.find((t) => t.panel === panel && t.arg === arg);
+    const same = opts?.fresh ? undefined : tabs.find((t) => t.panel === panel && t.arg === arg);
     if (same) return get().switchTab(same.id);
     if (tabs.length >= MAX_TABS) return get().notify(`Até ${MAX_TABS} abas. Feche uma (Ctrl+W ou o X da aba) para abrir outra.`);
     const tab: Tab = { id: newTabId(), panel, arg };

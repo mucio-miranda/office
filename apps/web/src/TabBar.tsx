@@ -157,8 +157,8 @@ export function TabBar() {
 
   function newTab() {
     const st = useStore.getState();
-    // como no navegador: a aba nova começa na tela inicial (a Mesa), ou vai para ela se já estiver aberta
-    st.openTab('mesa' as PanelId, null);
+    // a aba nova começa no Escritório (o mapa), sempre numa aba nova
+    st.openTab(null, null, { fresh: true });
   }
 }
 
