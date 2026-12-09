@@ -665,7 +665,23 @@ export async function api(app: FastifyInstance) {
       if (!requireMember(req, reply)) return;
       return all<CustomRoom>('SELECT * FROM office_rooms WHERE office_id = ? ORDER BY slot', (req.params as any).officeId);
     });
-    const roomSchema = z.object({ name: z.string().trim().min(2).max(40), emoji: z.string().trim().min(1).max(8).default('🚪'), floor: hexColor.default('#e8e4dc') });
+    const roomSchema = z.object({ name: z.string().trim().min(2).max(40), emoji: z.string().trim().min(1).max(8).default('🚪'), floor: hexColor.default('#e8e4dc'), ownerId: z.string().max(64).nullable().optional() });
+    /**
+     * Sala de uma pessoa: uma sala por pessoa (sai da que tinha antes) e a mesa dela passa para a primeira mesa da sala,
+     * se estiver livre. Devolve o problema, ou null.
+     */
+    const setRoomOwner = (officeId: string, roomId: string, ownerId: string | null) => {
+      if (ownerId && !one('SELECT user_id FROM office_members WHERE office_id = ? AND user_id = ?', officeId, ownerId)) return 'Essa pessoa não é do escritório.';
+      if (ownerId) {
+        db.prepare('UPDATE office_rooms SET owner_id = NULL WHERE office_id = ? AND owner_id = ? AND id != ?').run(officeId, ownerId, roomId);
+        const desk = `${roomId}-1`;
+        if (!one('SELECT user_id FROM office_members WHERE office_id = ? AND desk = ? AND user_id != ?', officeId, desk, ownerId))
+          db.prepare('UPDATE office_members SET desk = ? WHERE office_id = ? AND user_id = ?').run(desk, officeId, ownerId);
+        invalidate(officeId, 'members');
+      }
+      update('office_rooms', roomId, { ownerId });
+      return null;
+    };
     const rectSchema = z.object({ x0: z.number(), z0: z.number(), x1: z.number(), z1: z.number() });
     /** A planta das salas novas com uma mudada (ou uma a mais): o problema, ou null se pode salvar. */
     /** O prédio de agora: o contorno original, aumentado pelas salas originais que passaram dele. */
@@ -694,8 +710,14 @@ export async function api(app: FastifyInstance) {
         rect = Array.from({ length: MAX_CUSTOM_ROOMS * 2 }, (_, i) => annexRect(i)).find((r) => !planWith(officeId, { id, name: fields.name, rect: r })) ?? null;
         if (!rect) return reply.code(409).send({ error: 'Não achei espaço livre para a sala nova. Abra espaço na Planta (Decorar).' });
       }
-      const room: CustomRoom = { id, officeId, ...fields, slot, ...rect };
+      const { ownerId, ...rest } = fields;
+      const room: CustomRoom = { id, officeId, ...rest, slot, ...rect, ownerId: null };
       insert('office_rooms', room as never);
+      if (ownerId) {
+        const e = setRoomOwner(officeId, id, ownerId);
+        if (e) return reply.code(400).send({ error: e });
+        room.ownerId = ownerId;
+      }
       logActivity(officeId, `user:${req.user.id}`, 'criou a sala', room.name);
       invalidate(officeId, 'rooms');
       return room;
@@ -727,18 +749,27 @@ export async function api(app: FastifyInstance) {
     });
 
     r.patch('/api/offices/:officeId/rooms/:id', async (req, reply) => {
-      if (!requireOwner(req, reply)) return;
       const { officeId, id } = req.params as { officeId: string; id: string };
-      if (!one('SELECT id FROM office_rooms WHERE id = ? AND office_id = ?', id, officeId)) return reply.code(404).send({ error: 'Sala não encontrada' });
+      const peek = (req.body ?? {}) as Record<string, unknown>;
+      const room0 = one<CustomRoom>('SELECT * FROM office_rooms WHERE id = ? AND office_id = ?', id, officeId);
+      // quem não é dono do escritório só pega para si uma sala sem dono, ou devolve a sua
+      const selfClaim = Object.keys(peek).length === 1 && 'ownerId' in peek && room0
+        && ((peek.ownerId === req.user?.id && !room0.ownerId) || (peek.ownerId === null && room0.ownerId === req.user?.id));
+      if (selfClaim ? !requireMember(req, reply) : !requireOwner(req, reply)) return;
+      if (!room0) return reply.code(404).send({ error: 'Sala não encontrada' });
       const b = body(roomSchema.partial().extend({ rect: rectSchema.optional() }), req, reply);
       if (!b) return;
-      const { rect, ...fields } = b;
+      const { rect, ownerId, ...fields } = b;
+      if (ownerId !== undefined) {
+        const e = setRoomOwner(officeId, id, ownerId);
+        if (e) return reply.code(400).send({ error: e });
+      }
       if (rect) {
         const cur = one<CustomRoom>('SELECT * FROM office_rooms WHERE id = ?', id)!;
         const problem = planWith(officeId, { id, name: fields.name ?? cur.name, rect });
         if (problem) return reply.code(400).send({ error: problem });
       }
-      update('office_rooms', id, { ...fields, ...(rect ?? {}) });
+      if (Object.keys(fields).length || rect) update('office_rooms', id, { ...fields, ...(rect ?? {}) });
       invalidate(officeId, 'rooms');
       return { ok: true };
     });

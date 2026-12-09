@@ -151,7 +151,7 @@ async function createRoom(rect: Rect) {
   const room = await api<{ id: string; name: string }>(`/api/offices/${st.office!.id}/rooms`, { body: { name: `Sala nova ${n}`, emoji: '🚪', floor: '#e8e4dc', rect } });
   await st.reload('rooms');
   usePlan.setState({ sel: room.id });
-  st.notify(`${room.name} criada. Troque o nome e o ícone na aba Equipe.`);
+  st.notify(`${room.name} criada. Na aba Equipe, troque o nome e escolha de quem é a sala: ela ganha as bancadas dos funcionários dessa pessoa.`);
   return room.id;
 }
 

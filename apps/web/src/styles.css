@@ -1869,3 +1869,6 @@ body { cursor: var(--cur-arrow), default; }
 .msg-video video { width: 100%; max-height: 420px; border-radius: var(--radius); background: #000; border: 1px solid var(--border); }
 .msg-video figcaption { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted-foreground); }
 .msg-video figcaption .truncate { flex: 1; min-width: 0; }
+
+/* Equipe: com quem o funcionário está trabalhando, antes do cliente (não some quando a linha corta) */
+.agent-row .worker-owner { font-weight: 600; color: var(--text, inherit); }

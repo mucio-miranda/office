@@ -475,7 +475,7 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
         return (
           <button key={w.id} className={`nav-item agent-row st-${st} ${panel === 'clientes' && panelArg === w.clientId ? 'active' : ''}`} {...linkProps((newTab) => { open('clientes', w.clientId, { newTab }); onNavigate(); })} title={`${w.name} · IA · ${c?.name ?? ''}${w.role === 'ajudante' ? ' (ajudante)' : ''}`}>
             <span className="avatar" style={{ background: w.color }}>{w.name[0]}<span className="status-dot" /></span>
-            <div className="truncate"><span className="truncate">{w.name} <span className="who-badge">IA</span></span><small className="truncate">{c?.name ?? '—'}{w.role === 'ajudante' ? ' · ajudante' : ''}{firstName(ownerOf(w)) ? ` · com ${firstName(ownerOf(w))}` : ''}</small></div>
+            <div className="truncate"><span className="truncate">{w.name} <span className="who-badge">IA</span></span><small className="truncate" title={firstName(ownerOf(w)) ? `Trabalhando com ${firstName(ownerOf(w))}` : undefined}>{firstName(ownerOf(w)) ? <b className="worker-owner">{firstName(ownerOf(w))} · </b> : null}{c?.name ?? '—'}{w.role === 'ajudante' ? ' · ajudante' : ''}</small></div>
             {w.state !== 'copa' && <span className={`count ${w.state === 'aguardando' ? 'alert' : ''}`}>{LABEL[w.state]}</span>}
           </button>
         );

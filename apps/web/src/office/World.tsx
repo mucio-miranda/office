@@ -471,11 +471,14 @@ export function seatTaken(s: Vec2) {
     || st.agents.filter(isFixedAgent).some((a) => near(agentSeat(a)))
     || Object.values(st.presences).some((pr) => pr.userId !== st.user?.id && pr.seated && near(pr.pos));
 }
-/** Sala da mesa de quem pediu o trabalho mais recente do funcionário (ou null, se a pessoa não tem mesa). */
+/** Sala de quem pediu o trabalho mais recente do funcionário: a sala dessa pessoa, senão a da mesa dela (ou null). */
 export function ownerRoom(w: Pick<Worker, 'ownerBy'>) {
   const id = w.ownerBy?.replace(/^user:/, '');
   if (!id) return null;
-  const desk = useStore.getState().members.find((m) => m.id === id)?.desk;
+  const st = useStore.getState();
+  const own = st.rooms.find((r) => r.ownerId === id);
+  if (own && ROOMS.some((r) => r.id === own.id)) return own.id;
+  const desk = st.members.find((m) => m.id === id)?.desk;
   return HUMAN_DESKS.find((d) => d.id === desk)?.room ?? null;
 }
 

@@ -222,6 +222,8 @@ const MIGRATIONS: string[] = [
      name TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL);`,
   // horário do daily report escolhido pelo dono (vazio = 19h; -1 = desligado)
   `ALTER TABLE offices ADD COLUMN daily_hour INTEGER;`,
+  // v0.15.79: sala de uma pessoa (os funcionários que ela usa trabalham ali)
+  `ALTER TABLE office_rooms ADD COLUMN owner_id TEXT;`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');

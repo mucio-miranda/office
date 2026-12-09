@@ -171,3 +171,24 @@ test('decoração: peças em salas novas do leste (x até ~50) e cor "multi" sal
   assert.equal((await call('PUT', `${O}/layout`, owner, { items: [item('x', { rot: 7 })] })).status, 400);
   assert.equal((await call('PUT', `${O}/layout`, owner, { items: [item('x', { x: 900 })] })).status, 400);
 });
+
+test('sala de uma pessoa: o dono escolhe, a mesa dela vai para a sala e quem é membro pega só sala sem dono', async () => {
+  const rooms = (await call('GET', `${O}/rooms`, owner)).json as any[];
+  const [a, b] = rooms;
+  assert.equal((await call('PATCH', `${O}/rooms/${a.id}`, member, { name: 'Minha' })).status, 403, 'membro não renomeia');
+  assert.equal((await call('PATCH', `${O}/rooms/${a.id}`, member, { ownerId: memberId })).status, 200, 'pega para si a sala sem dono');
+  let list = (await call('GET', `${O}/rooms`, member)).json as any[];
+  assert.equal(list.find((r) => r.id === a.id).ownerId, memberId);
+  const desk = db.prepare('SELECT desk FROM office_members WHERE user_id = ?').get(memberId) as { desk: string };
+  assert.equal(desk.desk, `${a.id}-1`, 'a mesa dela passa para a sala');
+  assert.equal((await call('PATCH', `${O}/rooms/${a.id}`, owner, { ownerId: 'ninguem' })).status, 400, 'só gente do escritório');
+  // uma sala por pessoa: o dono do escritório passa ela para outra sala
+  assert.equal((await call('PATCH', `${O}/rooms/${b.id}`, owner, { ownerId: memberId })).status, 200);
+  list = (await call('GET', `${O}/rooms`, member)).json as any[];
+  assert.equal(list.find((r) => r.id === a.id).ownerId, null);
+  assert.equal(list.find((r) => r.id === b.id).ownerId, memberId);
+  assert.equal((await call('PATCH', `${O}/rooms/${b.id}`, member, { ownerId: null })).status, 200, 'devolve a própria sala');
+  assert.equal((await call('PATCH', `${O}/rooms/${b.id}`, owner, { ownerId: memberId })).status, 200);
+  const ownerUser = db.prepare("SELECT user_id FROM office_members WHERE role = 'dono' LIMIT 1").get() as { user_id: string };
+  assert.equal((await call('PATCH', `${O}/rooms/${b.id}`, member, { ownerId: ownerUser.user_id })).status, 403, 'membro não dá a sala para outro');
+});

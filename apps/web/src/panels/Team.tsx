@@ -13,6 +13,7 @@ import { FolderOpen } from 'lucide-react';
 import { HUMAN_DESKS, ROOMS } from '../office/layout';
 import { ToolsCard } from './Tools';
 import { EmojiPicker } from '../lib/EmojiPicker';
+import { furnishPersonalRoom } from '../office/personalRoom';
 
 /** "mesa na Redação" (ou "sem mesa"). */
 function deskLabel(desk: string | null) {
@@ -154,7 +155,7 @@ export function Team() {
         )}
       </section>
 
-      {isOwner && <RoomsCard />}
+      <RoomsCard />
       {isOwner && <SquadsCard />}
 
       <section>
@@ -337,8 +338,22 @@ function SquadsCard() {
 }
 
 function RoomsCard() {
-  const { office, rooms, notify, layout } = useStore();
+  const { office, rooms, notify, layout, members, user } = useStore();
   const [name, setName] = useState('');
+  const [owner, setOwner] = useState('');
+  const isOwner = office?.role === 'dono';
+  /** Dá a sala para uma pessoa (ou tira, com null) e mobilia para os funcionários dela, se ainda estiver vazia. */
+  const setRoomOwner = async (roomId: string, ownerId: string | null) => {
+    try {
+      await api(`${url}/${roomId}`, { method: 'PATCH', body: { ownerId } });
+      await reload();
+      await useStore.getState().reload('members');
+      if (!ownerId) return notify('A sala ficou sem dono.');
+      const seats = furnishPersonalRoom(roomId);
+      const who = ownerId === user?.id ? 'sua' : `de ${members.find((m) => m.id === ownerId)?.name ?? 'quem você escolheu'}`;
+      notify(`A sala agora é ${who}${seats ? `, com ${seats} lugares para os funcionários` : ''}.`);
+    } catch (x) { notify((x as Error).message); }
+  };
   const [emoji, setEmoji] = useState('🚪');
   const [floor, setFloor] = useState(FLOORS[0]);
   const [wall, setWall] = useState<WallType>('alvenaria');
@@ -348,20 +363,31 @@ function RoomsCard() {
     <section className="card stack">
       <div>
         <h3>Salas</h3>
-        <p className="muted small" style={{ margin: '4px 0 0' }}>Salas novas entram a leste do prédio, com porta para a área vizinha. Paredes e pisos de qualquer sala mudam no modo Decorar (<kbd>X</kbd>).</p>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>Salas novas entram a leste do prédio, com porta para a área vizinha, ou onde você desenhar na Planta do modo Decorar (<kbd>X</kbd>). A sala de uma pessoa ganha a mesa dela e bancadas: os funcionários que ela estiver usando trabalham ali.</p>
       </div>
       {rooms.map((r) => (
         <div key={r.id} className="member">
-          <EmojiPicker value={r.emoji} label={`Ícone de ${r.name}`} onChange={async (v) => {
+          {!isOwner && <span className="row gap" style={{ flex: 1 }}>{r.emoji} {r.name}</span>}
+          {isOwner && <EmojiPicker value={r.emoji} label={`Ícone de ${r.name}`} onChange={async (v) => {
             if (v === r.emoji) return;
             try { await api(`${url}/${r.id}`, { method: 'PATCH', body: { emoji: v } }); await reload(); } catch (x) { notify((x as Error).message); }
-          }} />
-          <input aria-label="Nome da sala" defaultValue={r.name} maxLength={40} onBlur={async (e) => {
+          }} />}
+          {isOwner && <input aria-label="Nome da sala" defaultValue={r.name} maxLength={40} onBlur={async (e) => {
             const v = e.target.value.trim();
             if (v.length < 2 || v === r.name) return;
             try { await api(`${url}/${r.id}`, { method: 'PATCH', body: { name: v } }); await reload(); } catch (x) { notify((x as Error).message); }
-          }} />
-          <button className="icon" title="Remover a sala" onClick={async () => {
+          }} />}
+          {isOwner ? (
+            <select aria-label={`De quem é ${r.name}`} title="De quem é a sala" value={r.ownerId ?? ''} onChange={(e) => setRoomOwner(r.id, e.target.value || null)}>
+              <option value="">Sala de todos</option>
+              {members.map((m) => <option key={m.id} value={m.id}>Sala de {m.name}</option>)}
+            </select>
+          ) : r.ownerId === user?.id ? (
+            <button className="small" onClick={() => setRoomOwner(r.id, null)}>Devolver</button>
+          ) : !r.ownerId ? (
+            <button className="small" onClick={() => setRoomOwner(r.id, user!.id)}>Ficar com esta sala</button>
+          ) : <span className="muted small">de {members.find((m) => m.id === r.ownerId)?.name ?? '—'}</span>}
+          {isOwner && <button className="icon" title="Remover a sala" onClick={async () => {
             const room = ROOMS.find((x) => x.id === r.id);
             if (!confirm(`Remover ${r.name}? A decoração de dentro sai junto.`)) return;
             try {
@@ -369,23 +395,27 @@ function RoomsCard() {
               if (room && layout?.length) await api(`/api/offices/${office!.id}/layout`, { method: 'PUT', body: { items: layout.filter((i) => !(i.x >= room.x0 && i.x < room.x1 && i.z >= room.z0 && i.z < room.z1)) } });
               await reload();
             } catch (x) { notify((x as Error).message); }
-          }}><Trash2 size={14} /></button>
+          }}><Trash2 size={14} /></button>}
         </div>
       ))}
-      {rooms.length < MAX_CUSTOM_ROOMS && (
+      {isOwner && rooms.length < MAX_CUSTOM_ROOMS && (
         <form className="stack" onSubmit={async (e) => {
           e.preventDefault();
           try {
-            const r = await api(url, { body: { name, emoji, floor } });
+            const r = await api(url, { body: { name, emoji, floor, ownerId: owner || null } });
             await reload();
             if (wall !== 'alvenaria') await applyWall(wallsOfRoom(r.id), wall);
+            let seats = 0;
+            if (owner) { await useStore.getState().reload('members'); seats = furnishPersonalRoom(r.id); }
             setName('');
-            notify(`${r.name} pronta`);
+            setOwner('');
+            notify(`${r.name} pronta${seats ? `, com ${seats} lugares para os funcionários` : ''}`);
           } catch (x) { notify((x as Error).message); }
         }}>
           <div className="row gap">
             <label>Ícone<EmojiPicker value={emoji} onChange={setEmoji} /></label>
             <label style={{ flex: 1 }}>Nova sala<input value={name} minLength={2} maxLength={40} placeholder="Estúdio de podcast" onChange={(e) => setName(e.target.value)} /></label>
+            <label>De quem<select value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">Todos</option>{members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
             <label>Paredes<select value={wall} onChange={(e) => setWall(e.target.value as WallType)}>{WALL_TYPES.map((t) => <option key={t} value={t}>{WALL_LABEL[t]}</option>)}</select></label>
           </div>
           <div className="row between">

@@ -38,6 +38,8 @@ export interface CustomRoom {
   z0?: number | null;
   x1?: number | null;
   z1?: number | null;
+  /** Pessoa dona da sala: a mesa dela fica ali e os funcionários que ela está usando trabalham ali. */
+  ownerId?: string | null;
 }
 export const MAX_CUSTOM_ROOMS = 12;
 

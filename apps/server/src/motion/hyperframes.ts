@@ -209,7 +209,10 @@ async function scan(dir: string, depth: number, found: { dir: string; mtime: num
   let entries;
   try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
   if (entries.some((e) => e.isFile() && e.name === 'hyperframes.json')) {
-    try { found.push({ dir, mtime: (await stat(path.join(dir, 'index.html'))).mtimeMs }); } catch { found.push({ dir, mtime: 0 }); }
+    // a mudança mais nova entre os arquivos do projeto: o index.html do modelo do init chega com a data antiga
+    const times = await Promise.all(['', 'hyperframes.json', 'index.html', 'takes.json', 'meta.json', 'compositions', 'assets']
+      .map((f) => stat(path.join(dir, f)).then((x) => x.mtimeMs, () => 0)));
+    found.push({ dir, mtime: Math.max(...times) });
     return;
   }
   if (depth <= 0) return;

@@ -45,8 +45,9 @@
   subagente, e a entrega e a conferência seguem uma por vez. Vídeo de motion (vinheta, título animado, legenda animada,
   explicativo) se faz no **HyperFrames** (skill `hyperframes`): o projeto fica na pasta do trabalho do cliente
   (`TRABALHOS\<data> <nome>\saida\<projeto>\`, com o `hyperframes.json`), nunca no TMP, para aparecer no Estúdio de vídeo do
-  Office, onde a pessoa abre e ajusta no editor. Para mostrar a prévia, rode `npx hyperframes preview <pasta> --background
-  --no-open` e diga que o projeto está no Estúdio de vídeo. Telemetria desligada (`npx hyperframes telemetry disable`), render
+  Office, onde a pessoa abre e ajusta no editor. **Logo depois de criar o projeto** (antes de cortar takes ou montar),
+  rode `npx hyperframes preview <pasta> --background --no-open`: ele aparece ao vivo no Estúdio e a pessoa acompanha a
+  montagem; diga o nome do projeto e que ele está no Estúdio de vídeo. Telemetria desligada (`npx hyperframes telemetry disable`), render
   sempre local; nunca use o Share, o "Make editing easier" nem outro serviço do HeyGen com material de cliente.
 - **Vídeo falado com vários takes: a pessoa escolhe o take no Estúdio** (desde 09/12/2026). A IA errava o melhor take.
   1. Antes de editar, liste na conversa quantos vídeos/roteiros o pedido tem e as frases de cada um. Edite **um vídeo por
