@@ -19,7 +19,7 @@ import { FurnitureMesh } from './Furniture';
 import { LiveScreens } from './LiveScreens';
 import { ClientArchive, cabinets, openArchive } from './Archive';
 import { MoodboardWall } from './MoodboardWall';
-import { IDLE_FPS, dirtyShadows, isHot, shadows, wake } from './frames';
+import { BLUR_FPS, IDLE_FPS, dirtyShadows, isHot, shadows, wake } from './frames';
 
 const MAQUETE_WALL: Record<string, string> = { branca: '#f3f3f1', preta: '#1f2023', concreto: '#a3a29d', madeira: '#99693f', vidro: '#bfe6f5', 'vidro-fume': '#39444c' };
 import { agentDeskItemFor, agentDir, agentOverridden, agentSeat, buildingRect, deskDir, deskItemFor, fixoItemFor, isFixedAgent, roleOf, workerSpot, wallRuns, FURNITURE, HUMAN_DESKS, distToFurniture, ROOMS, SPAWN, WALL_H, blocked, deskSeat, findPath, freeSpotNear, roomAt, step, tileAt, type Furniture, type HumanDesk } from './layout';
@@ -742,7 +742,10 @@ function FrameGovernor({ active, pixel }: { active: boolean; pixel: boolean }) {
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       if (pad.lx || pad.ly || pad.rx || pad.ry || pad.lt || pad.rt || pad.lbSince || pad.rbSince) wake(600);
-      if (isHot(t) || t - last >= 1000 / IDLE_FPS - 2) { last = t; invalidate(); }
+      // fora de foco: quem anda ainda aparece (15 por segundo, para quem olha de outra tela); parado, quase nada
+      const focused = document.hasFocus();
+      const fps = isHot(t) ? (focused ? 0 : 15) : (focused ? IDLE_FPS : BLUR_FPS);
+      if (!fps || t - last >= 1000 / fps - 2) { last = t; invalidate(); }
     };
     wake(1500);
     raf = requestAnimationFrame(loop);

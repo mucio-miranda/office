@@ -201,9 +201,12 @@ hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .st-concluido, .st-entregue { --st: var(--done); }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--st, var(--idle)); flex: none; }
 .st-trabalhando .status-dot, .status-dot.st-trabalhando { animation: breathe 1.6s ease-in-out infinite; }
-.st-aguardando .status-dot, .status-dot.st-aguardando { animation: ping 1.4s ease-out infinite; }
+/* anéis que pulsam: animam transform/opacity num pseudo-elemento (a placa de vídeo faz sozinha). Antes animavam a
+   box-shadow, que obrigava o navegador a repintar a página 60 vezes por segundo (Mesa parada: 32% -> 7%) */
+.st-aguardando .status-dot, .status-dot.st-aguardando { position: relative; }
+.st-aguardando .status-dot::after, .status-dot.st-aguardando::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--waiting); animation: ping 1.4s ease-out infinite; will-change: transform, opacity; pointer-events: none; }
 @keyframes breathe { 50% { opacity: .35; } }
-@keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--waiting) 60%, transparent); } 100% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes ping { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(2.5); } }
 
 /* ---------- entrada ---------- */
 .splash { height: 100%; display: grid; place-items: center; color: var(--muted-foreground); }
@@ -728,8 +731,9 @@ button.link.muted { color: var(--muted-foreground); text-decoration: none; }
 .mm-back { height: 24px; padding: 0 6px; border: 0; background: transparent; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; color: var(--foreground); }
 .mm-back:hover { background: var(--accent); }
 button.icon.tiny { width: 22px; height: 22px; }
-.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 0 var(--done); animation: live 2s ease-out infinite; }
-@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--done) 60%, transparent); } 100% { box-shadow: 0 0 0 6px transparent; } }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--done); position: relative; }
+.live-dot:not(.ativa):not(.abrindo):not(.livre)::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--done); animation: live 2s ease-out infinite; will-change: transform, opacity; pointer-events: none; }
+@keyframes live { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(2.7); } }
 .minimap-pill { position: absolute; right: 12px; bottom: 12px; z-index: 20; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--overlay); backdrop-filter: blur(8px); border: 1px solid var(--border); box-shadow: var(--shadow-sm); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 .minimap-pill .count { font: 12px var(--mono); }
 .minimap-pill .count.alert { color: var(--waiting); }
