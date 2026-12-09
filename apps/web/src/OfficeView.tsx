@@ -443,15 +443,20 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
   const rank = { aguardando: 0, trabalhando: 1, copa: 2 } as const;
   const ai = [...shown].sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
   const LABEL = { trabalhando: 'trabalhando', aguardando: 'precisa de você', copa: '' } as const;
+  // quantos funcionários cada pessoa está usando agora (trabalhando ou esperando por ela)
+  const ownerOf = (w: (typeof workers)[number]) => (w.state !== 'copa' ? w.ownerBy?.replace(/^user:/, '') ?? null : null);
+  const using = (id: string) => shown.filter((w) => ownerOf(w) === id).length;
+  const firstName = (id: string | null) => (id === user?.id ? 'você' : members.find((m) => m.id === id)?.name.split(' ')[0] ?? null);
+  const breakdown = [user, ...people].filter(Boolean).map((m) => `${m!.id === user?.id ? 'Você' : m!.name}: ${using(m!.id)}`).join(' · ');
   return (
     <div className="nav">
-      <div className="section-label">Equipe <span className="team-count" title="Funcionários de IA ativos (sessões abertas)">IA {active.length}/{MAX_WORKERS}</span></div>
+      <div className="section-label">Equipe <span className="team-count" title={`Funcionários de IA ativos (sessões abertas). Em uso agora: ${breakdown}`}>IA {active.length}/{MAX_WORKERS}</span>{user && using(user.id) > 0 && <span className="team-count" title="Funcionários trabalhando ou esperando por você agora">você: {using(user.id)}</span>}</div>
       {people.map((m) => {
         const pr = presences[m.id];
         return (
           <button key={m.id} className={`nav-item agent-row person-row ${panel === 'pessoa' && panelArg === m.id ? 'active' : ''}`} {...linkProps((newTab) => { open('pessoa', m.id, { newTab }); onNavigate(); })} title={`Conversar com ${m.name}`}>
             <span className={`avatar ${pr ? `ps-${pr.status}` : 'ps-ausente'}`} style={{ background: m.color }}>{m.name[0]}<span className="status-dot" /></span>
-            <div className="truncate"><span className="truncate">{m.name} <span className="who-badge human">Humano</span></span><small className="truncate">{pr ? ROOMS.find((r) => r.id === pr.room)?.label ?? 'Área externa' : 'fora'}</small></div>
+            <div className="truncate"><span className="truncate">{m.name} <span className="who-badge human">Humano</span></span><small className="truncate">{pr ? ROOMS.find((r) => r.id === pr.room)?.label ?? 'Área externa' : 'fora'}{using(m.id) ? ` · ${using(m.id)} IA` : ''}</small></div>
             {dmUnread[m.id] ? <span className="count alert" title="Mensagens não lidas">{dmUnread[m.id]}</span> : null}
           </button>
         );
@@ -470,7 +475,7 @@ function TeamList({ onNavigate }: { onNavigate: () => void }) {
         return (
           <button key={w.id} className={`nav-item agent-row st-${st} ${panel === 'clientes' && panelArg === w.clientId ? 'active' : ''}`} {...linkProps((newTab) => { open('clientes', w.clientId, { newTab }); onNavigate(); })} title={`${w.name} · IA · ${c?.name ?? ''}${w.role === 'ajudante' ? ' (ajudante)' : ''}`}>
             <span className="avatar" style={{ background: w.color }}>{w.name[0]}<span className="status-dot" /></span>
-            <div className="truncate"><span className="truncate">{w.name} <span className="who-badge">IA</span></span><small className="truncate">{c?.name ?? '—'}{w.role === 'ajudante' ? ' · ajudante' : ''}</small></div>
+            <div className="truncate"><span className="truncate">{w.name} <span className="who-badge">IA</span></span><small className="truncate">{c?.name ?? '—'}{w.role === 'ajudante' ? ' · ajudante' : ''}{firstName(ownerOf(w)) ? ` · com ${firstName(ownerOf(w))}` : ''}</small></div>
             {w.state !== 'copa' && <span className={`count ${w.state === 'aguardando' ? 'alert' : ''}`}>{LABEL[w.state]}</span>}
           </button>
         );

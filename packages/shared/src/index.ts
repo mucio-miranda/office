@@ -891,6 +891,8 @@ export interface Worker {
   handoff?: string | null;
   /** Última vez que um trabalho dele andou (calculado pelo servidor). */
   lastJobAt?: string | null;
+  /** Quem pediu o trabalho mais recente dele ("user:<id>"): ele trabalha na sala dessa pessoa (calculado pelo servidor). */
+  ownerBy?: string | null;
   /** A conversa do Claude Code desta sessão (cada titular é uma sessão do cliente). */
   sessionId?: string | null;
   sessionCost?: number;

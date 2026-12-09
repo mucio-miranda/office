@@ -1847,7 +1847,8 @@ export async function api(app: FastifyInstance) {
       if (!requireMember(req, reply)) return;
       const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
       return all<Worker>(
-        `SELECT w.*, (SELECT MAX(j.updated_at) FROM jobs j WHERE j.worker_id = w.id) AS last_job_at
+        `SELECT w.*, (SELECT MAX(j.updated_at) FROM jobs j WHERE j.worker_id = w.id) AS last_job_at,
+           (SELECT j.created_by FROM jobs j WHERE j.worker_id = w.id AND j.created_by LIKE 'user:%' ORDER BY j.created_at DESC LIMIT 1) AS owner_by
          FROM workers w WHERE w.office_id = ? AND (w.archived_at IS NULL OR w.archived_at > ?) ORDER BY w.created_at`,
         (req.params as any).officeId, since);
     });

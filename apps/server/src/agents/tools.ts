@@ -231,9 +231,33 @@ export function mcpConfig(ids: string[], office: Office, bridges: Record<string,
 
 const gh = async (url: string) => {
   const r = await fetch(url, { headers: { 'User-Agent': 'office-app', Accept: 'application/vnd.github+json' }, redirect: 'follow' });
-  if (!r.ok) throw new Error(`GitHub respondeu ${r.status} em ${url}`);
+  if (!r.ok) {
+    const limited = (r.status === 403 || r.status === 429) && url.includes('api.github.com');
+    throw new Error(limited ? 'O GitHub limitou as consultas desta rede (60 por hora sem login). Tente de novo em alguns minutos.' : `GitHub respondeu ${r.status} em ${url}`);
+  }
   return r;
 };
+
+/**
+ * Tag do release mais recente pela página pública (redireciona para /releases/tag/<tag>), que não entra no limite de 60
+ * consultas por hora da API; se a página não responder, tenta a API.
+ */
+async function latestTag(repo: string): Promise<string> {
+  try {
+    const r = await fetch(`https://github.com/${repo}/releases/latest`, { headers: { 'User-Agent': 'office-app' }, redirect: 'manual' });
+    const tag = (r.headers.get('location') ?? '').match(/\/releases\/tag\/([^/?#]+)/)?.[1];
+    if (tag) return decodeURIComponent(tag);
+  } catch { /* cai na API */ }
+  const rel = await (await gh(`https://api.github.com/repos/${repo}/releases/latest`)).json() as { tag_name: string };
+  return rel.tag_name;
+}
+
+/** Arquivo de um release, pelo endereço público de download (sem API). */
+async function releaseFile(repo: string, tag: string, name: string) {
+  const r = await fetch(`https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${name}`, { headers: { 'User-Agent': 'office-app' }, redirect: 'follow' });
+  if (!r.ok) throw new Error(`O release ${tag} de ${repo} não tem ${name} (${r.status}).`);
+  return r;
+}
 
 const installing = new Set<string>();
 
@@ -249,16 +273,13 @@ export async function installTool(id: string) {
   if (installing.has(id)) throw new Error(`${t.name} já está sendo instalado.`);
   installing.add(id);
   try {
-    const rel = await (await gh(`https://api.github.com/repos/${t.repo}/releases/latest`)).json() as { tag_name: string; assets: { name: string; browser_download_url: string }[] };
-    const v = rel.tag_name.replace(/^v/, '');
+    const tag = await latestTag(t.repo);
+    const v = tag.replace(/^v/, '');
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
     const name = t.winAsset(v, arch);
-    const asset = rel.assets.find((a) => a.name === name);
-    const sums = rel.assets.find((a) => a.name === t.sums);
-    if (!asset || !sums) throw new Error(`O release ${rel.tag_name} não tem ${name} com ${t.sums}.`);
-    const expected = (await (await gh(sums.browser_download_url)).text()).split(/\r?\n/)
+    const expected = (await (await releaseFile(t.repo, tag, t.sums)).text()).split(/\r?\n/)
       .map((l) => l.trim().split(/\s+\*?/)).find((p) => p[1] === name)?.[0]?.toLowerCase();
-    const data = Buffer.from(await (await gh(asset.browser_download_url)).arrayBuffer());
+    const data = Buffer.from(await (await releaseFile(t.repo, tag, name)).arrayBuffer());
     const got = createHash('sha256').update(data).digest('hex');
     if (!expected || expected !== got) throw new Error(`O SHA256 de ${name} não confere com o publicado. Nada foi instalado.`);
 

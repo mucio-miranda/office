@@ -471,11 +471,20 @@ export function seatTaken(s: Vec2) {
     || st.agents.filter(isFixedAgent).some((a) => near(agentSeat(a)))
     || Object.values(st.presences).some((pr) => pr.userId !== st.user?.id && pr.seated && near(pr.pos));
 }
+/** Sala da mesa de quem pediu o trabalho mais recente do funcionário (ou null, se a pessoa não tem mesa). */
+export function ownerRoom(w: Pick<Worker, 'ownerBy'>) {
+  const id = w.ownerBy?.replace(/^user:/, '');
+  if (!id) return null;
+  const desk = useStore.getState().members.find((m) => m.id === id)?.desk;
+  return HUMAN_DESKS.find((d) => d.id === desk)?.room ?? null;
+}
+
 export function workerSpots(all: Worker[]) {
   // um avatar por cliente, mesmo com várias sessões abertas
   const workers = mapWorkers(all);
   const now = Date.now();
-  const atDesk = workers.filter((w) => workerPhase(w, now) === 'mesa');
+  // trabalhando ou esperando: na sala de quem pediu (a da mesa dessa pessoa); sem mesa, na sala do tipo de trabalho
+  const atDesk = workers.filter((w) => workerPhase(w, now) === 'mesa').map((w) => ({ ...w, room: ownerRoom(w) ?? w.room }));
   const inCopa = workers.filter((w) => workerPhase(w, now) === 'copa');
   // na mesa: a da sala ou uma mesa de trabalho do Decorar; as mesas dos funcionários de função não contam
   const fixed = useStore.getState().agents.filter(isFixedAgent).map(agentSeat);
