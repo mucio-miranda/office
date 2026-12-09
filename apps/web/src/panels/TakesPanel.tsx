@@ -57,6 +57,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
   } : undefined;
 
   /** Toca só o trecho do take (um player para o painel inteiro). */
+  const switching = useRef(false);
   const play = (f: Frase, t: Take) => {
     const v = player.current;
     if (!v) return;
@@ -66,7 +67,9 @@ export function TakesPanel({ p }: { p: MotionProject }) {
     const src = `${base}/takes/arquivo?dir=${encodeURIComponent(p.dir)}&rel=${encodeURIComponent(t.arquivo)}`;
     const start = Math.max(0, t.inicio + (aj?.ini ?? 0));
     stopAt.current = t.fim + (aj?.fim ?? 0);
-    const go = () => { v.currentTime = start; v.play().catch(() => {}); };
+    // trocar o arquivo dispara um "pause" atrasado do take anterior: sem esta trava ele escondia o vídeo e ficava só o áudio
+    const go = () => { v.currentTime = start; v.play().catch(() => { switching.current = false; }); };
+    switching.current = true;
     if (v.dataset.src !== src) { v.dataset.src = src; v.src = src; v.onloadedmetadata = go; } else go();
     setPlaying(key);
   };
@@ -105,7 +108,7 @@ export function TakesPanel({ p }: { p: MotionProject }) {
         <button role="tab" aria-selected={tab === 'imagem'} className={tab === 'imagem' ? 'active' : ''} onClick={() => setTab('imagem')}>Imagem</button>
         <button role="tab" aria-selected={tab === 'biblioteca'} className={tab === 'biblioteca' ? 'active' : ''} onClick={() => setTab('biblioteca')}>Biblioteca</button>
       </div>
-      <video ref={player} className="takes-player" onTimeUpdate={onTime} onPause={() => setPlaying(null)} playsInline controls={!!playing} hidden={!playing} />
+      <video ref={player} className="takes-player" onTimeUpdate={onTime} onPlaying={() => { switching.current = false; }} onPause={() => { if (!switching.current) setPlaying(null); }} playsInline controls={!!playing} hidden={!playing} />
       {tab === 'biblioteca' ? <MotionLibrary p={p} applyCaption={applyCaption} /> : tab === 'imagem' ? <ImagemPanel st={st} p={p} onState={setSt} /> : tab === 'takes' ? (
         !st.takes ? (
           <div className="takes-empty">

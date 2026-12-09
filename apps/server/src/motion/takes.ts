@@ -315,6 +315,11 @@ export function applyTakes(dir: string, opts: { rootPath: string }) {
   let videos = slots.map((s) => `        <video id="take-${s.id}" class="clip take" src="${esc(s.take.arquivo.replaceAll('\\', '/'))}" data-start="${s.ini}" data-duration="${r2(s.fim - s.ini)}" data-media-start="${s.mediaIn}" data-track-index="1" data-has-audio="true" data-volume="1"${grading} playsinline></video>`).join('\n');
   // câmera: as falas ficam dentro de um quadro que o Office anima (zoom, punch, afastar, tremida) no tempo de cada frase
   if (moves) videos = `        <div id="camera" style="position: absolute; inset: 0; transform-origin: 50% 42%; overflow: hidden;">\n${videos.replace(/^/gm, '  ')}\n        </div>`;
+  // sem marcadores (projeto que veio do `hyperframes init`): as falas entram logo no começo da composição principal
+  if (!html.includes('<!-- takes:inicio -->')) {
+    const open = html.match(/<[a-z]+[^>]*data-composition-id="[^"]+"[^>]*>/i);
+    if (open) html = html.replace(open[0], `${open[0]}\n      <!-- takes:inicio -->\n      <!-- takes:fim -->`);
+  }
   const withVideos = between(html, '<!-- takes:inicio -->', '<!-- takes:fim -->', videos);
   if (!withVideos) throw new Error('O index.html não tem os marcadores <!-- takes:inicio --> e <!-- takes:fim --> onde as falas entram.');
   html = withVideos;

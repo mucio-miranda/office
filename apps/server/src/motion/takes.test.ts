@@ -199,3 +199,22 @@ test('câmera por frase e cor do vídeo entram no index.html e sobrevivem à tro
     assert.doesNotMatch(html, /id="camera"|camera:inicio/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('takes: projeto cru do hyperframes init (sem marcadores e sem window.__timelines criado) também recebe as falas', () => {
+  const { root, dir } = setup();
+  writeFileSync(path.join(dir, 'index.html'), `<body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="10" data-width="1920" data-height="1080">
+      <h1 id="title">Title</h1>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+    </script>
+  </body>`);
+  try {
+    applyTakes(dir, { rootPath: root });
+    const html = readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.match(html, /<!-- takes:inicio -->[\s\S]*f01-t1\.mp4[\s\S]*<!-- takes:fim -->/);
+    assert.ok(html.indexOf('window.__timelines = window.__timelines || {};') < html.indexOf('window.__timelines["main"] = tl'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
