@@ -107,16 +107,7 @@ export function LabelLayer() {
     const tag = OBJECT_TAG[(f.panel ?? (f.kind === 'cafeteira' ? 'cafe' : '')) as keyof typeof OBJECT_TAG] ?? '✨';
     items.push({ id, name: `${tag} ${f.label}`, color: 'transparent', object: true, onClick: f.panel ? () => open(f.panel!) : undefined });
   }
-  // parados na copa: um contador só, em vez de um amontoado de avatares
-  const idle = workers.filter((w) => isWorkerVisible(w) && workerPhase(w) === 'fora');
-  const copa = DESKS.copa;
-  if (idle.length && copa) {
-    anchors.set('copa:parados', () => ({ x: copa.x, z: copa.z - 1.1, y: 1.3 }));
-    items.push({
-      id: 'copa:parados', name: `☕ ${idle.length} na copa`, sub: 'sem trabalho agora', color: 'transparent', copa: true,
-      title: idle.map((w) => `${w.name} · ${clients.find((c) => c.id === w.clientId)?.name ?? ''}`).join('\n'),
-    });
-  }
+  // parados há mais tempo não aparecem no mapa: estão na lista Equipe da lateral (a etiqueta "N na copa" tapava a mesa e o nome das salas)
   // plaquinha das mesas com dono (o mundo esconde quando o dono está sentado nela)
   for (const m of members) {
     if (!m.desk) continue;
