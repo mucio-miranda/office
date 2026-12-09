@@ -342,6 +342,8 @@ const editorPath = (p: Preview) => ({ key: p.key, url: `/hf/${p.key}/#project/${
 
 // ---------------------------------------------------------------- intermediário
 
+/** Último editor aberto por /hf/<chave>/ neste servidor. */
+let lastEditor: string | null = null;
 /** Arquivo já repassado -> chave (um script da prévia importa outro, e o Referer passa a ser o script). */
 const servedBy = new Map<string, string>();
 
@@ -353,9 +355,12 @@ export function previewFor(req: FastifyRequest): { p: Preview; path: string } | 
     const p = previews.get(direct[1]);
     return p ? { p, path: direct[2] || '/' } : null;
   }
-  let key: string | undefined;
+  // o pedido diz o projeto no próprio endereço (/api/projects/<nome>/...): vale ele, antes do Referer e do cookie.
+  // Com dois projetos abertos, o cookie (último aberto) mandava o editor de um para a prévia do outro: tela e timeline vazias
+  const named = url.match(/^\/api\/projects\/([^/?#]+)/)?.[1];
+  let key: string | undefined = named ? byName.get(decodeURIComponent(named)) : undefined;
   const ref = req.headers.referer;
-  if (ref) {
+  if (!key && ref) {
     let refPath = '';
     try { refPath = new URL(ref).pathname; } catch { /* sem página de origem */ }
     const viaPage = refPath.match(/^\/hf\/([0-9a-f]{12})\//)?.[1] ?? servedBy.get(refPath);
@@ -364,12 +369,17 @@ export function previewFor(req: FastifyRequest): { p: Preview; path: string } | 
   }
   // O editor troca o endereço da própria página e alguns pedidos saem sem dizer de onde vieram. Para as rotas da API
   // deles (nenhuma existe no Office), vale o último projeto aberto neste navegador, marcado ao servir /hf/<chave>/.
-  if (!key && STUDIO_API.test(url)) key = req.headers.cookie?.match(/(?:^|;\s*)hf_key=([0-9a-f]{12})/)?.[1];
+  if (!key && STUDIO_API.test(url)) key = req.headers.cookie?.match(/(?:^|;\s*)hf_key=([0-9a-f]{12})/)?.[1]
+    // a prévia roda num iframe isolado (origem "null"): o navegador não manda o cookie. Vale o último editor aberto
+    // (o /api/runtime.js é o mesmo em qualquer prévia)
+    ?? (lastEditor && previews.has(lastEditor) ? lastEditor : undefined);
   const p = key ? previews.get(key) : undefined;
   return p ? { p, path: url } : null;
 }
 
-const STUDIO_API = /^\/api\/(projects|environment|events|fonts|open|open-in-desktop|registry|share|assets|media|render)(\/|\?|$)/;
+// `runtime.js` e o resto: o HyperFrames mais novo (o `npx` das sessões) busca o motor da prévia em /api/runtime.js; sem ele
+// a prévia não roda e a timeline fica vazia
+const STUDIO_API = /^\/api\/(projects|environment|events|fonts|open|open-in-desktop|registry|share|assets|media|render|runtime|runtime\.js|thumbnails?|catalog|preview|studio|lint|check|snapshot)(\/|\?|\.|$)/;
 
 /** Repassa o pedido para a prévia (antes de o Fastify ler o corpo) e tira os cabeçalhos que proíbem mostrar dentro do Office. */
 export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Preview; path: string }) {
@@ -379,9 +389,12 @@ export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Pre
   if (seen !== '/') servedBy.set(seen, p.key);
   if (servedBy.size > 5000) servedBy.clear();
   const direct = req.url.startsWith(`/hf/${p.key}`);
+  if (direct) lastEditor = p.key;
   const origin = `http://127.0.0.1:${p.port}`;
   const headers = { ...req.headers, host: `127.0.0.1:${p.port}` } as Record<string, any>;
-  if (headers.origin) headers.origin = origin;
+  // origem "null" (a prévia roda num iframe isolado) fica como veio: trocada, a prévia respondia sem a permissão que o
+  // navegador espera e as fontes eram barradas
+  if (headers.origin && headers.origin !== 'null') headers.origin = origin;
   if (headers.referer) headers.referer = `${origin}/`;
   delete headers.cookie; // a sessão do Office não vai para a prévia
   reply.hijack();

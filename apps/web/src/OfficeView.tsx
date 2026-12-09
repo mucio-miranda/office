@@ -29,6 +29,7 @@ import { visibleChatBox } from './lib/chatBox';
 
 type NavId = Exclude<PanelId, 'agente'>;
 const NAV: { id: NavId; icon: typeof Box; label: string; key: string }[] = [
+  // `key` só identifica o item (ordem salva do menu); letras não abrem mais as páginas (pedido de 09/12/2026)
   { id: null, icon: Box, label: 'Escritório', key: 'O' },
   { id: 'mesa', icon: Inbox, label: 'Mesa', key: 'N' },
   { id: 'moodboard', icon: SwatchBook, label: 'Moodboards', key: 'L' },
@@ -91,8 +92,6 @@ export function OfficeView() {
       const chat = visibleChatBox();
       if (chat && e.key.length === 1) { if (!chat.disabled) chat.focus(); return; }
       const k = e.key.toLowerCase();
-      const nav = NAV.find((d) => d.key.toLowerCase() === k);
-      if (nav) { open(nav.id); return; }
       if (k === 'm') { goToMyDesk(); return; }
       if (!inWorld) return;
       const room = ROOMS.find((r) => r.key === k);
@@ -687,7 +686,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
     const all: { icon: typeof Box; label: string; hint: string; run: () => void }[] = [
-      ...NAV.map((d) => ({ icon: d.icon, label: d.label, hint: d.key, run: () => open(d.id) })),
+      ...NAV.map((d) => ({ icon: d.icon, label: d.label, hint: '', run: () => open(d.id) })),
       { icon: Armchair, label: 'Ir para minha mesa', hint: 'M', run: goToMyDesk },
       { icon: Compass, label: 'Tour do escritório', hint: 'ajuda', run: startTour },
       ...(canDecorate() ? [{ icon: Paintbrush, label: 'Decorar o escritório', hint: 'X', run: enterDecorate }] : []),

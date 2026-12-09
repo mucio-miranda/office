@@ -54,11 +54,6 @@ export function VideoStudio() {
   // projetos de vídeo do HyperFrames: a tela inicial do estúdio ('home') ou um projeto aberto no editor
   const motion = useMotion();
   const [motionSel, setMotionSel] = useState<'home' | MotionProject | null>(panelArg?.startsWith('job:') ? null : 'home');
-  /** Projeto do HyperFrames que a conversa do cliente está fazendo: o ao vivo, senão o mexido nas últimas 12 h. */
-  const projectOf = (clientId: string | null | undefined) => {
-    const mine = (motion.state?.projects ?? []).filter((p) => p.clientId === clientId);
-    return mine.find((p) => p.live) ?? mine.filter((p) => Date.now() - p.mtime < 12 * 3_600_000).sort((a, b) => b.mtime - a.mtime)[0] ?? null;
-  };
   const openMotion = (m: 'home' | MotionProject | null) => { setMotionSel(m); if (m) { setOpenId(null); setLiveId(null); setWatchId(null); } };
   // a TV da ilha no mapa abre o estúdio já no app ao vivo (panelArg = live:<id>)
   const [liveId, setLiveId] = useState<string | null>(panelArg?.startsWith('live:') ? panelArg.slice(5) : null);
@@ -74,12 +69,7 @@ export function VideoStudio() {
         <MotionSideList motion={motion} active={motionSel === 'home' ? 'home' : motionSel?.key ?? null} onOpen={openMotion} onHome={() => openMotion('home')} />
         {editing.length > 0 && <div className="section-label" style={{ marginTop: 12 }}>Vídeos das conversas</div>}
         {editing.map((j) => (
-          <button key={j.id} className={`tl-item ${j.id === watchId ? 'active' : ''}`} onClick={() => {
-            // a conversa que está fazendo um projeto do HyperFrames abre o projeto no editor (ao vivo ou mexido nas últimas 12 h)
-            const proj = projectOf(j.clientId);
-            if (proj) return openMotion(proj);
-            setWatchId(j.id); setLiveId(null); setMotionSel(null);
-          }} title={projectOf(j.clientId) ? `Abre o projeto ${projectOf(j.clientId)!.name} no editor` : undefined}>
+          <button key={j.id} className={`tl-item ${j.id === watchId ? 'active' : ''}`} onClick={() => { setWatchId(j.id); setLiveId(null); setMotionSel(null); }}>
             <b className="row gap"><Radio size={13} /> {workers.find((w) => w.id === j.workerId)?.name ?? agents.find((a) => a.id === j.agentId)?.name}</b>
             <small className={j.status === 'rodando' ? 'st-rodando' : 'st-aguardando'}><span className="status-dot" />{clients.find((c) => c.id === j.clientId)?.name ?? 'tarefa avulsa'} · {rendering.has(j.id) ? 'renderizando' : j.status === 'rodando' ? 'ao vivo' : j.status === 'fila' ? 'na fila' : j.status === 'aguardando' ? 'esperando resposta' : 'vídeo pronto'}</small>
           </button>
