@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -47,6 +47,80 @@ function run(args: string[], timeoutMs = 120_000): Promise<{ code: number | null
     child.on('close', (code) => { clearTimeout(t); resolve({ code, out, err }); });
     child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: String(e) }); });
   });
+}
+
+// ---------------------------------------------------------------- exportar (render rápido)
+
+/**
+ * Exportar pelo Office: o mesmo render do HyperFrames, mas pela linha de comando com os quadros capturados em paralelo
+ * e o MP4 montado pela placa de vídeo quando há NVIDIA. Medido num vídeo de 27 s: 2 min 46 s, contra 9 a 15 min do
+ * botão Export do editor deles (que captura num processo só e codifica no processador). Roda no servidor: trocar de
+ * aba ou fechar a prévia não perde o export.
+ */
+export interface ExportJob {
+  dir: string; out: string; startedAt: number; endedAt?: number;
+  status: 'rodando' | 'pronto' | 'falhou' | 'cancelado'; progress: number; stage: string; error?: string;
+}
+const exportJobs = new Map<string, ExportJob & { child?: ChildProcess }>();
+let nvidia: boolean | null = null;
+function hasNvidia() {
+  if (nvidia === null) {
+    try { nvidia = spawnSync('nvidia-smi', ['-L'], { windowsHide: true, timeout: 5000 }).status === 0; } catch { nvidia = false; }
+  }
+  return nvidia;
+}
+const stamp = () => { const d = new Date(), z = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}h${z(d.getMinutes())}`; };
+const pub = (j: ExportJob & { child?: ChildProcess }): ExportJob => { const { child: _c, ...rest } = j; return rest; };
+
+export function exportOf(dir: string): ExportJob | null {
+  const j = exportJobs.get(keyOf(dir));
+  return j ? pub(j) : null;
+}
+
+export function startExport(dir: string): ExportJob {
+  const key = keyOf(dir);
+  const cur = exportJobs.get(key);
+  if (cur?.status === 'rodando') return pub(cur);
+  const rendersDir = path.join(dir, 'renders');
+  mkdirSync(rendersDir, { recursive: true });
+  const out = path.join(rendersDir, `${path.basename(dir)} - ${stamp()}.mp4`);
+  const args = [CLI, 'render', dir, '-o', out, '-q', 'standard', ...(hasNvidia() ? ['--gpu'] : [])];
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1', HYPERFRAMES_SKIP_SKILLS: '1' };
+  delete env.CI; // com CI o CLI não mostra o andamento (é dele que sai a porcentagem)
+  const child = spawn(process.execPath, args, { windowsHide: true, cwd: dir, env });
+  const job: ExportJob & { child?: ChildProcess } = { dir, out, startedAt: Date.now(), status: 'rodando', progress: 0, stage: 'Preparando', child };
+  exportJobs.set(key, job);
+  let tail = '';
+  const onData = (d: Buffer) => {
+    const text = String(d);
+    tail = (tail + text).slice(-4000);
+    for (const line of text.split(/[\r\n]+/)) {
+      const m = line.match(/(\d{1,3})%\s+(.+?)\s*$/);
+      if (m) { job.progress = Math.min(100, Number(m[1])); job.stage = m[2].slice(0, 80); }
+    }
+  };
+  child.stdout?.on('data', onData);
+  child.stderr?.on('data', onData);
+  child.on('close', (code) => {
+    job.endedAt = Date.now(); delete job.child;
+    if (job.status === 'cancelado') return;
+    if (code === 0 && existsSync(out)) { job.status = 'pronto'; job.progress = 100; job.stage = 'Pronto'; }
+    else {
+      job.status = 'falhou';
+      const err = tail.split(/[\r\n]+/).map((l) => l.trim()).filter((l) => /error|erro|failed|✗/i.test(l)).pop();
+      job.error = (err ?? `O render parou (código ${code}).`).replace(/\x1b\[[0-9;]*m/g, '').slice(0, 300);
+    }
+  });
+  child.on('error', (e) => { job.status = 'falhou'; job.error = String(e).slice(0, 300); job.endedAt = Date.now(); delete job.child; });
+  return pub(job);
+}
+
+export function cancelExport(dir: string) {
+  const j = exportJobs.get(keyOf(dir));
+  if (!j || j.status !== 'rodando') return;
+  j.status = 'cancelado'; j.stage = 'Cancelado';
+  // no Windows o render abre Chrome e ffmpeg por baixo: encerra a árvore inteira do processo
+  if (j.child?.pid) spawn('taskkill', ['/PID', String(j.child.pid), '/T', '/F'], { windowsHide: true });
 }
 
 /** Última linha JSON da saída (o CLI pode escrever avisos antes). */

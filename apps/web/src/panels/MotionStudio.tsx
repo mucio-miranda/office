@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Maximize2, Minimize2, Radio, RefreshCw, Square } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Clapperboard, Download, Film, X, FolderOpen, ListVideo, Loader2, Maximize2, Minimize2, Radio, RefreshCw, Square } from 'lucide-react';
 import { usePersisted } from '../lib/persisted';
 import { TakesPanel } from './TakesPanel';
 import { MotionAsk } from './MotionAsk';
@@ -171,6 +171,51 @@ function isolated(path: string) {
   return other ? `${protocol}//${other}${port ? `:${port}` : ''}${path}` : path;
 }
 
+interface ExportJob { out: string; status: 'rodando' | 'pronto' | 'falhou' | 'cancelado'; progress: number; stage: string; error?: string; startedAt: number; endedAt?: number }
+
+/**
+ * Exportar MP4 pelo Office: render rápido no servidor (quadros em paralelo e placa de vídeo), bem mais rápido que o
+ * Export do editor. Continua se a pessoa trocar de aba; o arquivo sai na pasta renders do projeto.
+ */
+function ExportButton({ p }: { p: MotionProject }) {
+  const office = useStore((s) => s.office)!;
+  const notify = useStore((s) => s.notify);
+  const [job, setJob] = useState<ExportJob | null>(null);
+  const base = `/api/offices/${office.id}/motion/exportar`;
+  const poll = useCallback(async () => {
+    try { const r = await api<{ job: ExportJob | null }>(`${base}?${new URLSearchParams({ dir: p.dir })}`); setJob(r.job); } catch { /* segue */ }
+  }, [base, p.dir]);
+  useEffect(() => { poll(); }, [poll]);
+  useEffect(() => {
+    if (job?.status !== 'rodando') return;
+    const t = setInterval(poll, 2000);
+    return () => clearInterval(t);
+  }, [job?.status, poll]);
+  const start = async () => {
+    try { setJob(await api<ExportJob>(base, { body: { dir: p.dir } })); } catch (e) { notify((e as Error).message); }
+  };
+  const mins = (j: ExportJob) => { const s = Math.round(((j.endedAt ?? Date.now()) - j.startedAt) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+  if (job?.status === 'rodando') return (
+    <span className="row gap export-run" title={job.stage}>
+      <Loader2 className="spin" size={14} /> Exportando {job.progress}%
+      <button className="icon" aria-label="Cancelar export" title="Cancelar export" onClick={async () => { try { setJob(await api<ExportJob>(base, { body: { dir: p.dir, cancelar: true } })); } catch { /* segue */ } }}><X size={13} /></button>
+    </span>
+  );
+  return (
+    <>
+      {job?.status === 'pronto' && (
+        <button className="ghost" title={`${job.out}\nExportado em ${mins(job)}`} onClick={() => desktop ? desktop.openPath(job.out) : notify(job.out)}>
+          <Film size={14} /> Abrir MP4
+        </button>
+      )}
+      {job?.status === 'falhou' && <span className="error small" title={job.error}>Export falhou</span>}
+      <button className="ghost" onClick={start} title="Gera o MP4 final na pasta renders do projeto, bem mais rápido que o Export do editor. Continua se você trocar de aba.">
+        <Download size={14} /> Exportar MP4
+      </button>
+    </>
+  );
+}
+
 export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBack: () => void; onStopped: () => void }) {
   const office = useStore((s) => s.office);
   const [url, setUrl] = useState<string | null>(null);
@@ -249,6 +294,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
         <button className={`ghost ${side ? 'active' : ''}`} aria-pressed={side} onClick={() => setSide(!side)} title="Takes de cada frase, estilo da legenda e biblioteca do HyperFrames"><ListVideo size={14} /> Takes, legenda e biblioteca</button>
         <button className="ghost" disabled={warming || !url} onClick={reloadPreview} title="Baixa do Drive o que faltar e recarrega a prévia com a versão atual do projeto">{warming ? <><Loader2 className="spin" size={14} /> Baixando do Drive…</> : <><RefreshCw size={14} /> Recarregar prévia</>}</button>
         <button className={`ghost ${full ? 'active' : ''}`} aria-pressed={full} onClick={toggleFull} title={full ? 'Sair da tela cheia (Esc)' : 'Estúdio em tela cheia'}>{full ? <><Minimize2 size={14} /> Sair da tela cheia</> : <><Maximize2 size={14} /> Tela cheia</>}</button>
+        <ExportButton p={p} />
         {desktop && <button className="ghost" onClick={() => desktop!.openPath(p.dir)}><FolderOpen size={14} /> Pasta</button>}
         <button className="ghost" title="Fecha a prévia deste projeto (o projeto continua na pasta)" onClick={async () => {
           await api(`/api/offices/${office!.id}/motion/stop`, { body: { dir: p.dir } }).catch(() => {});
