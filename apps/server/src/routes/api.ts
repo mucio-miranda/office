@@ -1123,6 +1123,26 @@ export async function api(app: FastifyInstance) {
       if (err) return reply.code(409).send({ error: err });
       return { ok: true };
     });
+    // a sessão que trabalha num projeto de vídeo: a que citou a pasta (ou o nome) do projeto por último, sem contar os
+    // próprios pedidos do Estúdio (um pedido mandado para a sessão errada não pode puxar os próximos). Sem nenhuma,
+    // o Estúdio oferece abrir uma sessão nova para o projeto (antes caía na sessão principal, mesmo fazendo outra demanda)
+    r.get('/api/offices/:officeId/clients/:id/sessao-do-projeto', async (req, reply) => {
+      if (!requireMember(req, reply)) return;
+      const { officeId, id } = req.params as any;
+      const q = req.query as { dir?: string; nome?: string };
+      if (!one('SELECT id FROM clients WHERE id = ? AND office_id = ?', id, officeId)) return reply.code(404).send({ error: 'Cliente não encontrado' });
+      const dir = String(q.dir ?? '').slice(0, 500), nome = String(q.nome ?? '').slice(0, 120);
+      if (!dir && !nome) return { workerId: null };
+      const pats = new Set<string>();
+      if (dir) { pats.add(dir); pats.add(dir.replace(/\\/g, '/')); pats.add(dir.replace(/\//g, '\\')); }
+      if (nome && nome.length >= 6) pats.add(nome);
+      const conds = [...pats].map(() => "instr(m.text, ?) > 0").join(' OR ');
+      const hit = one<{ workerId: string }>(
+        `SELECT j.worker_id AS workerId FROM job_messages m JOIN jobs j ON j.id = m.job_id
+           JOIN workers w ON w.id = j.worker_id AND w.client_id = ? AND w.role = 'titular' AND w.archived_at IS NULL
+         WHERE j.office_id = ? AND (${conds}) AND m.text NOT LIKE '[Pedido feito no Estúdio%' ORDER BY m.created_at DESC LIMIT 1`, id, officeId, ...pats);
+      return { workerId: hit?.workerId ?? null };
+    });
     // sessão nova do cliente (uma por demanda): as outras continuam abertas
     r.post('/api/offices/:officeId/clients/:id/conversa/nova', async (req, reply) => {
       if (!requireWorker(req, reply)) return;

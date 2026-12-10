@@ -518,6 +518,8 @@ input.inline { width: 120px; height: 28px; }
 .motion-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .motion-main > .studio-empty { flex: 1; }
 .motion-ask { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.ask-dest { display: flex; align-items: center; gap: 6px; }
+.ask-dest select { max-width: 360px; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); color: inherit; }
 .ask-row { display: flex; gap: 6px; align-items: flex-end; }
 .ask-row textarea { flex: 1; resize: none; min-height: 38px; max-height: 120px; field-sizing: content; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); line-height: 1.4; }
 .ask-row textarea:focus-visible { outline: 2px solid var(--ring, var(--foreground)); outline-offset: -1px; }

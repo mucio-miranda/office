@@ -3,6 +3,7 @@ import { Loader2, Send, X } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import type { MotionProject } from './MotionStudio';
+import type { Worker } from '@office/shared';
 
 /**
  * Pedido direto ao funcionário a partir do Estúdio: vai para a conversa do cliente já com o projeto. Também pega o que
@@ -15,6 +16,24 @@ export function MotionAsk({ p, frame }: { p: MotionProject; frame: React.RefObje
   const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // para qual sessão do cliente o pedido vai: a que trabalha neste projeto (achada pela pasta nas mensagens);
+  // sem nenhuma, uma sessão nova com o nome do projeto. A pessoa vê e pode trocar antes de enviar
+  const workers = useStore((s) => s.workers);
+  const reload = useStore((s) => s.reload);
+  const sessions = workers.filter((w) => w.clientId === p.clientId && w.role === 'titular' && !w.archivedAt)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const [dest, setDest] = useState<string>('nova');
+  const [found, setFound] = useState<string | null>(null);
+  useEffect(() => {
+    if (!p.clientId) return;
+    let alive = true;
+    const q = new URLSearchParams({ dir: p.dir, nome: p.name });
+    api<{ workerId: string | null }>(`/api/offices/${office.id}/clients/${p.clientId}/sessao-do-projeto?${q}`)
+      .then((r) => { if (!alive) return; setFound(r.workerId); setDest(r.workerId ?? 'nova'); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [office.id, p.clientId, p.dir, p.name]);
+  const label = (w: Worker) => w.title || w.name;
 
   // editor em outro endereço (ver isolated em MotionStudio): o que ele copia chega por mensagem
   useEffect(() => {
@@ -50,11 +69,17 @@ export function MotionAsk({ p, frame }: { p: MotionProject; frame: React.RefObje
     if (!body || !p.clientId) return;
     setBusy(true);
     try {
+      let workerId = dest === 'nova' ? null : dest;
+      if (!workerId) {
+        const w = await api<Worker>(`/api/offices/${office.id}/clients/${p.clientId}/conversa/nova`, { body: { title: `Vídeo: ${p.name}`.slice(0, 60) } });
+        workerId = w.id; setDest(w.id); setFound(w.id); reload('workers');
+      }
       await api(`/api/offices/${office.id}/clients/${p.clientId}/conversa`, {
-        body: { text: `[Pedido feito no Estúdio, projeto "${p.name}" em ${p.dir}]\n${body}\n\nEdite este projeto do HyperFrames; a prévia aberta no Estúdio atualiza sozinha quando você salvar. Me diga em uma linha o que mudou.` },
+        body: { workerId, text: `[Pedido feito no Estúdio, projeto "${p.name}" em ${p.dir}]\n${body}\n\nEdite este projeto do HyperFrames; a prévia aberta no Estúdio atualiza sozinha quando você salvar. Me diga em uma linha o que mudou.` },
       });
       setText(''); setCopied(null);
-      notify('Pedido enviado para a conversa do cliente.');
+      const w = workers.find((x) => x.id === workerId);
+      notify(`Pedido enviado para a sessão ${w ? label(w) : `Vídeo: ${p.name}`}.`);
     } catch (e) { notify((e as Error).message); }
     setBusy(false);
   };
@@ -70,6 +95,13 @@ export function MotionAsk({ p, frame }: { p: MotionProject; frame: React.RefObje
           <button className="icon" aria-label="Dispensar" onClick={() => setCopied(null)}><X size={13} /></button>
         </div>
       )}
+      <label className="ask-dest small muted">
+        Vai para
+        <select value={dest} onChange={(e) => setDest(e.target.value)} aria-label="Sessão que recebe o pedido">
+          {sessions.map((w) => <option key={w.id} value={w.id}>{label(w)}{w.id === found ? ' (trabalha neste projeto)' : ''}</option>)}
+          <option value="nova">Sessão nova: Vídeo: {p.name}</option>
+        </select>
+      </label>
       <div className="ask-row">
         <textarea
           ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000}
