@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Radio, RefreshCw, Square } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Maximize2, Minimize2, Radio, RefreshCw, Square } from 'lucide-react';
 import { usePersisted } from '../lib/persisted';
 import { TakesPanel } from './TakesPanel';
 import { MotionAsk } from './MotionAsk';
@@ -172,6 +172,22 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
     if (e.key === 'ArrowLeft') { e.preventDefault(); setSideW(String(Math.min(900, width + 20))); }
     if (e.key === 'ArrowRight') { e.preventDefault(); setSideW(String(Math.max(280, width - 20))); }
   };
+  // tela cheia: o editor cobre a janela inteira (e a tela, quando o sistema deixa); Esc ou o botão voltam
+  const [full, setFull] = useState(false);
+  const toggleFull = () => {
+    if (full) { setFull(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
+    setFull(true);
+    document.documentElement.requestFullscreen?.().catch(() => { /* fica só cobrindo a janela */ });
+  };
+  useEffect(() => {
+    if (!full) return;
+    const onChange = () => { if (!document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('fullscreenchange', onChange); window.removeEventListener('keydown', onKey); };
+  }, [full]);
+  useEffect(() => () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }, []);
   useEffect(() => {
     let alive = true;
     setUrl(null); setErr(null);
@@ -181,7 +197,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
     return () => { alive = false; };
   }, [p.dir, office]);
   return (
-    <div className="motion-editor">
+    <div className={`motion-editor ${full ? 'motion-full' : ''}`}>
       <div className="editor-top">
         <button className="ghost" onClick={onBack}><ArrowLeft size={14} /> Projetos</button>
         <b>{p.name}</b>
@@ -189,6 +205,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
         <span className="spacer" />
         <button className={`ghost ${side ? 'active' : ''}`} aria-pressed={side} onClick={() => setSide(!side)} title="Takes de cada frase, estilo da legenda e biblioteca do HyperFrames"><ListVideo size={14} /> Takes, legenda e biblioteca</button>
         <button className="ghost" disabled={warming || !url} onClick={reloadPreview} title="Baixa do Drive o que faltar e recarrega a prévia com a versão atual do projeto">{warming ? <><Loader2 className="spin" size={14} /> Baixando do Drive…</> : <><RefreshCw size={14} /> Recarregar prévia</>}</button>
+        <button className={`ghost ${full ? 'active' : ''}`} aria-pressed={full} onClick={toggleFull} title={full ? 'Sair da tela cheia (Esc)' : 'Estúdio em tela cheia'}>{full ? <><Minimize2 size={14} /> Sair da tela cheia</> : <><Maximize2 size={14} /> Tela cheia</>}</button>
         {desktop && <button className="ghost" onClick={() => desktop!.openPath(p.dir)}><FolderOpen size={14} /> Pasta</button>}
         <button className="ghost" title="Fecha a prévia deste projeto (o projeto continua na pasta)" onClick={async () => {
           await api(`/api/offices/${office!.id}/motion/stop`, { body: { dir: p.dir } }).catch(() => {});
