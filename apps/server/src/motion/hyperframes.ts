@@ -447,6 +447,12 @@ export function proxy(req: FastifyRequest, reply: FastifyReply, target: { p: Pre
 }
 
 const COPY_HOOK = `<script>(()=>{try{const c=navigator.clipboard;if(!c||parent===window)return;const o=c.writeText.bind(c);`
-  + `c.writeText=(t)=>{try{parent.postMessage({officeHfCopy:String(t).slice(0,8000)},'*')}catch{}return o(t).catch(()=>{})}}catch{}})()</script>`;
+  + `c.writeText=(t)=>{try{parent.postMessage({officeHfCopy:String(t).slice(0,8000)},'*')}catch{}return o(t).catch(()=>{})}}catch{}})()</script>`
+  // o Office pede pausa quando a pessoa troca de aba (o Estúdio fica vivo por trás): pausa os players e o que tocar,
+  // inclusive dentro das prévias da mesma origem e das sombras dos componentes
+  + `<script>addEventListener('message',(e)=>{if(e.source!==parent||!e.data||!e.data.officePause)return;`
+  + `const walk=(root)=>{try{root.querySelectorAll('*').forEach((el)=>{try{if(el.tagName==='HYPERFRAMES-PLAYER'&&el.pause)el.pause();`
+  + `else if(el instanceof HTMLMediaElement)el.pause();if(el.shadowRoot)walk(el.shadowRoot);`
+  + `if(el.tagName==='IFRAME'&&el.contentDocument)walk(el.contentDocument)}catch{}})}catch{}};walk(document)})</script>`;
 
 export const previewOffice = (key: string) => previews.get(key)?.officeId ?? null;

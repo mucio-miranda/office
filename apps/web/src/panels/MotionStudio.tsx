@@ -6,6 +6,7 @@ import { MotionAsk } from './MotionAsk';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
 import { desktop } from '../lib/desktop';
+import { usePage } from '../lib/page';
 
 /**
  * Projetos de vídeo do HyperFrames (vídeo feito de HTML) nas pastas de trabalho dos clientes. Qualquer sessão edita,
@@ -143,6 +144,14 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
   // painel de takes e legenda ao lado da prévia (fica aberto ou fechado como a pessoa deixou)
   const [side, setSide] = usePersisted<boolean>('office.motion.takes', true);
   const frame = useRef<HTMLIFrameElement>(null);
+  // a aba do Estúdio fica viva por trás das outras (projeto aberto e Export em andamento continuam): ao sair dela, pausa
+  // o que estiver tocando, aqui e dentro do editor (que fica em outro endereço e ouve o pedido pelo gancho do servidor)
+  const { active } = usePage();
+  useEffect(() => {
+    if (active) return;
+    document.querySelectorAll<HTMLMediaElement>('.motion-editor video, .motion-editor audio').forEach((m) => m.pause());
+    try { frame.current?.contentWindow?.postMessage({ officePause: true }, '*'); } catch { /* editor fechado */ }
+  }, [active]);
   // "Recarregar prévia": a prévia do HyperFrames ficava presa na versão de quando abriu (recarga estourava o tempo)
   const [nonce, setNonce] = useState(0);
   const [warming, setWarming] = useState(false);

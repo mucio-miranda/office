@@ -36,8 +36,13 @@ export const PAGE_TITLE = {
 } as const;
 
 const FLUSH = new Set<PanelId>(['pessoa', 'agente', 'video', 'arquivo', 'moodboard', 'cerebro']);
-/** Telas pesadas (estúdio de vídeo com players e editor): não ficam montadas por trás; recarregam ao voltar. */
-const HEAVY = new Set<PanelId>(['video']);
+/**
+ * Telas pesadas que não ficam montadas por trás (recarregam ao voltar). O Estúdio de vídeo ficava aqui, mas voltava ao
+ * início a cada troca de aba e perdia o acompanhamento do Export: agora fica vivo e pausa o que toca ao sair da aba.
+ */
+const HEAVY = new Set<PanelId>([]);
+/** Telas que ficam vivas por trás mesmo além de KEEP_ALIVE. */
+const PINNED = new Set<PanelId>(['video']);
 /** Quantas abas de fora da ativa continuam montadas (as mais recentes). */
 const KEEP_ALIVE = 5;
 
@@ -75,6 +80,8 @@ export function Pages() {
       const t = tabs.find((x) => x.id === id);
       return t && t.panel !== null && id !== activeTab && !HEAVY.has(t.panel);
     }).slice(0, KEEP_ALIVE));
+    // o Estúdio nunca sai da memória por excesso de abas: perderia o projeto aberto e o Export em andamento
+    for (const t of tabs) if (t.panel && PINNED.has(t.panel)) alive.add(t.id);
     alive.add(activeTab);
     return tabs.filter((t) => alive.has(t.id) && t.panel !== null);
   }, [tabs, activeTab, recent]);
