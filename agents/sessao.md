@@ -4,7 +4,7 @@ name: Sessão
 role: Trabalho do cliente (todas as skills)
 room: recepcao
 color: "#7c5cff"
-skills: [arte-referencia, banco-imagens, wireframes-conteudo, idv-instagram, retoque-retrato, artes-trend-food, arte-rezzu-food, antes-depois-ednilma, retrato-autoridade, editar-comida, editar-ensaio, editar-video, story-reuniao, story-broll, guia-de-roteiro, apex-cmo, organizar-pasta]
+skills: [arte-referencia, banco-imagens, idv-instagram, retoque-retrato, antes-depois, retrato-autoridade, editar-comida, editar-ensaio, editar-video, story-reuniao, story-broll, guia-de-roteiro, apex-cmo, organizar-pasta]
 tools: [PhotoCraft (MCP), VectorCraft (MCP), LightCraft (MCP), DesignCraft (MCP), FilmCraft (MCP), EffectCraft (MCP), SoundCraft (MCP), OfficeCLI (MCP), PdfCraft (MCP), Photoshop (script), Pillow, ImageMagick, ffmpeg, Whisper (legendas), Engine de timeline do Office, Navegador, Pesquisa web]
 mcp: [photocraft, vectorcraft, lightcraft, designcraft, filmcraft, effectcraft, soundcraft, officecli, pdfcraft]
 live: []
