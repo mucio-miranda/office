@@ -217,7 +217,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
           {err ? <div className="studio-empty"><span className="error">{err}</span></div>
             : url ? (
               <div className="motion-stage">
-                <iframe key={nonce} ref={frame} className="motion-frame" src={url} title={`Editor HyperFrames: ${p.name}`} />
+                <iframe key={nonce} ref={frame} className="motion-frame" src={url} allow="fullscreen; autoplay; clipboard-read; clipboard-write" allowFullScreen title={`Editor HyperFrames: ${p.name}`} />
                 {/* o take que está tocando no painel de takes aparece aqui, grande, por cima da prévia */}
                 <div id="take-stage" className="take-stage-host" />
               </div>
