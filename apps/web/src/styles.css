@@ -505,6 +505,11 @@ input.inline { width: 120px; height: 28px; }
 /* projetos de vídeo (HyperFrames) */
 .motion-home { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; overflow: auto; min-width: 0; }
 .motion-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.motion-card-wrap { position: relative; display: flex; }
+.motion-card-wrap > .motion-card { flex: 1; min-width: 0; }
+.motion-card-arq { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity .15s; }
+.motion-card-wrap:hover .motion-card-arq, .motion-card-arq:focus-visible { opacity: 1; }
+.motion-filter { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); color: inherit; max-width: 220px; }
 .motion-card { height: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; text-align: left; border-radius: calc(var(--radius) + 2px); }
 .motion-card b { font-size: 14px; overflow-wrap: anywhere; }
 .motion-card small { color: var(--muted-foreground); font-size: 12px; }

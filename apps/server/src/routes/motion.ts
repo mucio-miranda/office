@@ -4,10 +4,10 @@ import { z } from 'zod';
 import type { Client, Office } from '@office/shared';
 import { membership, requireMember, requireWorker } from '../auth.ts';
 import { all, one } from '../db.ts';
-import { existsSync, mkdirSync, createWriteStream, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, createWriteStream, writeFileSync, unlinkSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { HF_VERSION, ensureGrading, findProjects, hfAdd, hfAnalyze, hfGrading, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview, warmProject } from '../motion/hyperframes.ts';
+import { ARCHIVE_MARK, HF_VERSION, clearProjectCache, ensureGrading, findProjects, hfAdd, hfAnalyze, hfGrading, hfCaptionCache, hfCaptionInstall, hfCatalog, hfInstalled, installHf, keyOf, livePreviews, openPreview, stopPreview, warmProject } from '../motion/hyperframes.ts';
 import { HF_CAPTIONS_AUTO, applyTakes, listStyles, readTakes, slotsOf, slugOf, stylesDir, writeTakes } from '../motion/takes.ts';
 import { sendMedia } from './api.ts';
 
@@ -63,6 +63,22 @@ export function registerMotion(app: FastifyInstance) {
     const dir = path.resolve(b.data.dir);
     if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado nas pastas de trabalho dos clientes.' });
     try { return await openPreview(dir, ctx(req).officeId); } catch (e) { return reply.code(500).send({ error: (e as Error).message }); }
+  });
+
+  // arquivar/desarquivar no Estúdio: só a marca na pasta do projeto, nada é movido nem apagado
+  app.post(`${base}/arquivar`, async (req, reply) => {
+    if (!requireWorker(req, reply)) return;
+    const b = z.object({ dir: z.string().min(3).max(1000), arquivado: z.boolean() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'Projeto inválido.' });
+    const dir = path.resolve(b.data.dir);
+    if (!(await known(req, dir))) return reply.code(404).send({ error: 'Projeto não encontrado.' });
+    const mark = path.join(dir, ARCHIVE_MARK);
+    try {
+      if (b.data.arquivado) writeFileSync(mark, `arquivado no Estúdio do Office em ${new Date().toISOString()}\n`);
+      else if (existsSync(mark)) unlinkSync(mark);
+    } catch (e) { return reply.code(500).send({ error: (e as Error).message }); }
+    clearProjectCache(ctx(req).officeId);
+    return { ok: true };
   });
 
   // "Recarregar prévia": baixa do Drive o que faltar e a tela recarrega o editor

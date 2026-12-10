@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Maximize2, Minimize2, Radio, RefreshCw, Square } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Clapperboard, Download, FolderOpen, ListVideo, Loader2, Maximize2, Minimize2, Radio, RefreshCw, Square } from 'lucide-react';
 import { usePersisted } from '../lib/persisted';
 import { TakesPanel } from './TakesPanel';
 import { MotionAsk } from './MotionAsk';
@@ -16,6 +16,7 @@ import { usePage } from '../lib/page';
 export interface MotionProject {
   key: string; name: string; dir: string; clientId: string | null; clientName: string | null;
   mtime: number; live: boolean; port: number | null;
+  archived?: boolean;
 }
 interface MotionState { installed: boolean; version: string; projects: MotionProject[] }
 
@@ -47,7 +48,9 @@ export function useMotion() {
 export function MotionSideList({ motion, active, onOpen, onHome }: {
   motion: ReturnType<typeof useMotion>; active: string | null; onOpen: (p: MotionProject) => void; onHome: () => void;
 }) {
-  const projects = motion.state?.projects ?? [];
+  const [cliente] = usePersisted<string>('office.motion.cliente', '');
+  const all = motion.state?.projects ?? [];
+  const projects = all.filter((p) => p.live || (!p.archived && (!cliente || p.clientId === cliente)));
   const live = projects.filter((p) => p.live);
   const recent = projects.filter((p) => !p.live).slice(0, 6);
   return (
@@ -77,6 +80,8 @@ export function MotionHome({ motion, onOpen }: { motion: ReturnType<typeof useMo
   const office = useStore((s) => s.office);
   const [installing, setInstalling] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [cliente, setCliente] = usePersisted<string>('office.motion.cliente', '');
+  const [verArquivados, setVerArquivados] = useState(false);
   const s = motion.state;
   if (!s) return <div className="studio-empty">{motion.error ? <span className="error">{motion.error}</span> : <Loader2 className="spin" size={20} />}</div>;
   if (!s.installed) {
@@ -97,28 +102,57 @@ export function MotionHome({ motion, onOpen }: { motion: ReturnType<typeof useMo
       </div>
     );
   }
-  const live = s.projects.filter((p) => p.live);
-  const recent = s.projects.filter((p) => !p.live);
+  const clientes = [...new Map(s.projects.filter((p) => p.clientId).map((p) => [p.clientId!, p.clientName ?? ''])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+  const doCliente = (p: MotionProject) => !cliente || p.clientId === cliente;
+  const shown = s.projects.filter((p) => doCliente(p) && (verArquivados ? p.archived : !p.archived || p.live));
+  const live = verArquivados ? [] : shown.filter((p) => p.live);
+  const recent = verArquivados ? shown : shown.filter((p) => !p.live);
+  const nArq = s.projects.filter((p) => p.archived && doCliente(p)).length;
+  const arquivar = async (p: MotionProject, arquivado: boolean) => {
+    try { await api(`/api/offices/${office!.id}/motion/arquivar`, { body: { dir: p.dir, arquivado } }); await motion.reload(true); }
+    catch (e) { setErr((e as Error).message); }
+  };
   const card = (p: MotionProject) => (
-    <button key={p.key} className="motion-card" onClick={() => onOpen(p)} title={p.dir}>
-      <span className="motion-card-top">
-        {p.live ? <span className="st-rodando row gap"><span className="status-dot" />ao vivo</span> : <span className="muted">{ago(p.mtime)}</span>}
-      </span>
-      <b>{p.name}</b>
-      <small>{p.clientName ?? 'sem cliente'}</small>
-    </button>
+    <div key={p.key} className="motion-card-wrap">
+      <button className="motion-card" onClick={() => onOpen(p)} title={p.dir}>
+        <span className="motion-card-top">
+          {p.live ? <span className="st-rodando row gap"><span className="status-dot" />ao vivo</span> : <span className="muted">{ago(p.mtime)}</span>}
+        </span>
+        <b>{p.name}</b>
+        <small>{p.clientName ?? 'sem cliente'}</small>
+      </button>
+      {p.clientId && (
+        <button className="icon motion-card-arq" onClick={() => arquivar(p, !p.archived)}
+          title={p.archived ? 'Desarquivar (volta para a lista)' : 'Arquivar (some da lista; os arquivos continuam na pasta)'}
+          aria-label={p.archived ? `Desarquivar ${p.name}` : `Arquivar ${p.name}`}>
+          {p.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+        </button>
+      )}
+    </div>
   );
   return (
     <div className="motion-home">
       <div className="row gap" style={{ justifyContent: 'space-between' }}>
         <h2 style={{ margin: 0 }}>Projetos de vídeo</h2>
-        <button className="ghost" onClick={() => motion.reload(true)} title="Procurar de novo nas pastas dos clientes"><RefreshCw size={14} /> Atualizar</button>
+        <div className="row gap">
+          <select className="motion-filter" value={cliente} onChange={(e) => setCliente(e.target.value)} aria-label="Filtrar por cliente">
+            <option value="">Todos os clientes</option>
+            {clientes.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+          </select>
+          <button className={verArquivados ? 'primary' : 'ghost'} onClick={() => setVerArquivados(!verArquivados)} aria-pressed={verArquivados}>
+            <Archive size={14} /> Arquivados{nArq ? ` (${nArq})` : ''}
+          </button>
+          <button className="ghost" onClick={() => motion.reload(true)} title="Procurar de novo nas pastas dos clientes"><RefreshCw size={14} /> Atualizar</button>
+        </div>
       </div>
+      {err && <span className="error">{err}</span>}
       <p className="muted" style={{ margin: 0 }}>Qualquer conversa de cliente pode criar e editar um projeto (skill <code>hyperframes</code>), na pasta
         <code> TRABALHOS</code> do cliente. Os que estão com a prévia aberta aparecem ao vivo.</p>
       {live.length > 0 && <><div className="section-label">Ao vivo</div><div className="motion-grid">{live.map(card)}</div></>}
-      <div className="section-label">Recentes</div>
+      <div className="section-label">{verArquivados ? 'Arquivados' : 'Recentes'}</div>
       {recent.length ? <div className="motion-grid">{recent.map(card)}</div>
+        : verArquivados ? <span className="muted">Nenhum projeto arquivado{cliente ? ' deste cliente' : ''}.</span>
         : <span className="muted">Nenhum projeto ainda. Peça numa conversa de cliente: "faz uma vinheta/legenda animada com o HyperFrames".</span>}
     </div>
   );

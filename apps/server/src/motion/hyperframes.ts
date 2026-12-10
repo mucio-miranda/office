@@ -198,7 +198,13 @@ export function installHf() {
 export interface MotionProject {
   key: string; name: string; dir: string; clientId: string | null; clientName: string | null;
   mtime: number; live: boolean; port: number | null;
+  /** Arquivado no Estúdio: some da lista principal (os arquivos continuam onde estão). */
+  archived?: boolean;
 }
+
+/** Marca de arquivado: um arquivo vazio na pasta do projeto, para valer em todo computador que vê o Drive. */
+export const ARCHIVE_MARK = '.office-arquivado';
+export const clearProjectCache = (officeId: string) => cache.delete(officeId);
 
 export const keyOf = (dir: string) => createHash('sha1').update(path.resolve(dir).toLowerCase()).digest('hex').slice(0, 12);
 
@@ -233,7 +239,7 @@ export async function findProjects(office: Office, clients: Client[], fresh = fa
     const trab = clientPaths(dir, map).abs('trabalhos');
     const found: { dir: string; mtime: number }[] = [];
     await scan(trab, 3, found);
-    for (const f of found) list.push({ key: keyOf(f.dir), name: path.basename(f.dir), dir: f.dir, clientId: cl.id, clientName: cl.name, mtime: f.mtime });
+    for (const f of found) list.push({ key: keyOf(f.dir), name: path.basename(f.dir), dir: f.dir, clientId: cl.id, clientName: cl.name, mtime: f.mtime, archived: existsSync(path.join(f.dir, ARCHIVE_MARK)) });
   }));
   list.sort((a, b) => b.mtime - a.mtime);
   cache.set(office.id, { at: Date.now(), list });
