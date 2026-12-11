@@ -228,6 +228,7 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
   const { active } = usePage();
   useEffect(() => {
     if (active) return;
+    setFull(false);
     document.querySelectorAll<HTMLMediaElement>('.motion-editor video, .motion-editor audio').forEach((m) => m.pause());
     try { frame.current?.contentWindow?.postMessage({ officePause: true }, '*'); } catch { /* editor fechado */ }
   }, [active]);
@@ -261,7 +262,9 @@ export function MotionEditor({ p, onBack, onStopped }: { p: MotionProject; onBac
     if (e.key === 'ArrowRight') { e.preventDefault(); setSideW(String(Math.max(280, width - 20))); }
   };
   // tela cheia: o editor cobre a janela inteira (e a tela, quando o sistema deixa); Esc ou o botão voltam
-  const [full, setFull] = useState(false);
+  // o projeto já abre em tela cheia (o clique no card ainda vale como gesto para o sistema liberar a tela)
+  const [full, setFull] = useState(true);
+  useEffect(() => { document.documentElement.requestFullscreen?.().catch(() => { /* fica só cobrindo a janela */ }); }, []);
   const toggleFull = () => {
     if (full) { setFull(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return; }
     setFull(true);
