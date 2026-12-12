@@ -112,7 +112,7 @@ E roda **na sua máquina**: seus arquivos não saem dela, a equipe entra pela re
   marca áreas na imagem, comenta um tempo do vídeo e aprova, sem procurar nas pastas. Se você editar uma peça à mão, a mesa
   nota e oferece usar como versão atual.
 - **Aprovar e entregar**: na Mesa, cada peça do calendário tem a trilha de etapas e um botão que copia os finais para a
-  pasta do mês do cliente no Drive, com o nome padrão `AAAA-MM-DD Formato – Tema – NN`, confere o SHA-256 e devolve o
+  pasta do mês do cliente no Drive, com o nome padrão `NN - LL Formato – Tema` (ordem de postagem primeiro, lâmina só no carrossel, sem data), confere o SHA-256 e devolve o
   link do Drive para mandar à social media. Reentregar guarda a versão anterior em `_versoes`, fora da pasta que o cliente vê.
 - **Envio ao Drive**: um botão na demanda aprovada copia as peças para a pasta do cliente no Google Drive para
   computador. Na estrutura nova, a arte e o vídeo aprovados vão para a pasta do mês (o que o cliente vê) e o PSD para

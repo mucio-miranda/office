@@ -15,7 +15,7 @@ import { openPadPicker } from '../lib/PadPicker';
 /**
  * Gestão mensal do squad: cada cliente com as quatro etapas do mês (ensaio, conteúdo feito, aprovado, programado) e,
  * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. "Aplicar na pasta" renomeia os
- * arquivos no padrão `NN AAAA-MM-DD Formato – Tema – LL` (com prévia e desfazer).
+ * arquivos no padrão `NN - LL Formato – Tema` (ordem de postagem primeiro, sem data) (com prévia e desfazer).
  */
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

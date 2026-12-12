@@ -10,7 +10,8 @@ import { driveLink } from './driveId.ts';
 
 /**
  * Entrega da peça aprovada: copia os arquivos finais para a pasta do mês do cliente no Drive (o mês da data de
- * postagem, não o de hoje) com o nome padrão `AAAA-MM-DD Formato – Tema – NN.ext`, confere o SHA-256 e guarda o link
+ * postagem, não o de hoje) com o nome padrão `NN - LL Formato – Tema.ext` (NN: ordem de postagem no mês; LL: lâmina, só no
+ * carrossel; sem data na frente, pedido do usuário em 12/12/2026), confere o SHA-256 e guarda o link
  * do Drive. Reentrega com conteúdo novo guarda a versão anterior em `TRABALHOS/<lote>/_versoes/` (fora da pasta que o
  * cliente vê) e grava a nova com o mesmo nome. Nunca apaga nada.
  */
@@ -21,11 +22,30 @@ const DELIVERABLE = /\.(png|jpe?g|webp|mp4|mov|pdf)$/i;
 /** Tira o que o Windows não aceita em nome de arquivo e o que sobra nas pontas. */
 export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
 
-/** Nome final do arquivo `i` (0, 1…) de `total`. O NN só aparece quando a peça tem mais de um arquivo (carrossel). */
-export function finalName(post: Pick<ContentPost, 'date' | 'format' | 'theme'>, i: number, total: number, ext: string) {
+/**
+ * Nome final do arquivo `i` (0, 1…) de `total`: `NN - LL Formato – Tema`. NN é a ordem de postagem da peça no mês
+ * (`number`, ou 1 sem número); o LL só aparece quando a peça tem mais de um arquivo (carrossel).
+ */
+export function finalName(post: Pick<ContentPost, 'number' | 'format' | 'theme'>, i: number, total: number, ext: string) {
   const theme = safeName(post.theme).slice(0, 80) || 'Sem tema';
-  const nn = total > 1 ? ` – ${String(i + 1).padStart(2, '0')}` : '';
-  return `${post.date} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${nn}${ext.toLowerCase()}`;
+  const nn = String(post.number ?? 1).padStart(2, '0');
+  const ll = total > 1 ? ` - ${String(i + 1).padStart(2, '0')}` : '';
+  return `${nn}${ll} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${ext.toLowerCase()}`;
+}
+
+/**
+ * A ordem de postagem da peça no mês, para a peça que ainda não tem número: a posição dela entre as peças do cliente
+ * no mesmo mês (sem as canceladas), pela data, e depois do maior número já usado se a posição estiver ocupada.
+ */
+export function orderInMonth(post: Pick<ContentPost, 'id' | 'date' | 'number' | 'theme'>, monthPosts: Pick<ContentPost, 'id' | 'date' | 'number' | 'theme' | 'status'>[]) {
+  if (post.number != null) return post.number;
+  const month = post.date.slice(0, 7);
+  const same = monthPosts.filter((p) => p.status !== 'cancelado' && p.date.slice(0, 7) === month);
+  if (!same.some((p) => p.id === post.id)) same.push({ ...post, status: 'aprovado' });
+  same.sort((a, b) => a.date.localeCompare(b.date) || (a.number ?? 999) - (b.number ?? 999) || a.theme.localeCompare(b.theme));
+  const pos = same.findIndex((p) => p.id === post.id) + 1;
+  const used = same.filter((p) => p.id !== post.id && p.number != null).map((p) => p.number as number);
+  return used.includes(pos) ? Math.max(...used) + 1 : pos;
 }
 
 /** Os arquivos finais da peça, na ordem: os registrados, senão os da pasta FINAL/ da peça, senão as imagens de `files`. */

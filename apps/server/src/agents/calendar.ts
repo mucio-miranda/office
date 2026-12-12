@@ -3,7 +3,7 @@ import type { Client, ContentPost, Office, PostFormat, PostStatus } from '@offic
 import { POST_FORMATS, POST_STATUSES, needsTunning } from '@office/shared';
 import { all, insert, logActivity, now, one, update } from '../db.ts';
 import { existsSync } from 'node:fs';
-import { deliverPost, fillLinks, finalsOf } from '../clients/deliver.ts';
+import { deliverPost, fillLinks, finalsOf, orderInMonth } from '../clients/deliver.ts';
 import { driveFolderLink } from '../clients/driveId.ts';
 import { monthDir } from '../clients/month.ts';
 import { invalidate } from '../realtime.ts';
@@ -120,6 +120,12 @@ export async function approveAndDeliver(officeId: string, postId: string, by: st
   if (!approved) {
     update('content_posts', post.id, { status: 'aprovado', updatedAt: now(), updatedBy: by });
     post.status = 'aprovado';
+  }
+  if (post.number == null) {
+    // o nome na pasta do mês começa pela ordem de postagem (NN - LL …): a peça sem número ganha a dela no mês
+    const month = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND substr(date,1,7) = ?', officeId, post.clientId, post.date.slice(0, 7));
+    post.number = orderInMonth(post, month);
+    update('content_posts', post.id, { number: post.number });
   }
   const res = await deliverPost(office, client, post, by);
   if (typeof res === 'string') { invalidate(officeId, 'posts'); return res; }

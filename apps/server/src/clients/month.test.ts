@@ -19,6 +19,11 @@ test('lê os nomes do padrão do squad, da entrega da Mesa e da pasta de vídeos
     { number: null, posted: false, date: '2026-12-02', format: 'carrossel', theme: 'Prisão preventiva', slide: 3 });
   assert.deepEqual(parseName('Reels – postado 2026-11-12 – VIDEO 03 - Familiar preso – capa.jpg'),
     { number: null, posted: true, date: '2026-11-12', format: 'reels', theme: 'VIDEO 03 - Familiar preso', slide: 0 });
+  assert.deepEqual(parseName('03 - 02 Carrossel – Mitos e verdades.png'),
+    { number: 3, posted: false, date: null, format: 'carrossel', theme: 'Mitos e verdades', slide: 2 });
+  assert.deepEqual(parseName('03_postado - 10 Carrossel – Mitos.png'),
+    { number: 3, posted: true, date: null, format: 'carrossel', theme: 'Mitos', slide: 10 });
+  assert.equal(parseName('04 Estático – Gengiva.png')?.slide, null);
   assert.equal(parseName('10 v2.png'), null);
   assert.equal(parseName('IMG_7151.png'), null);
 });
@@ -62,18 +67,19 @@ test('o plano numera pela data, mantém as postadas e não troca vídeos', () =>
   pieces.find((p) => p.format === 'reels')!.date = '2026-11-20';
   const { plan, skipped } = renamePlan(pieces);
   const names = plan.map((r) => path.basename(r.to));
-  // números existentes ficam; nada a trocar nessas três
-  assert.deepEqual(names, []);
+  // números existentes ficam; o nome antigo (com data) passa para o novo (ordem primeiro, sem data)
+  assert.deepEqual(names, ['01_postado Estático – Gengiva.png', '07 - 01 Carrossel – Limpeza.png', '07 - 02 Carrossel – Limpeza.png', '09 Estático – Por tras.png']);
   assert.equal(skipped.length, 1);
   // sem número e sem data no nome: ganha a data do post e o próximo número livre; postada sem _postado ganha o sufixo
   const more = groupPieces([`${d}/09 Estático – Por tras.png`, `${d}/consulta-1.png`, `${d}/consulta-2.png`, `${d}/POSTADOS/04 2026-11-03 Estático – Gengiva.png`],
     [{ id: 'p1', files: [`${d}/consulta-1.png`], date: '2026-11-27', format: 'carrossel', theme: 'Consulta', number: null, status: 'drive' }]);
   more.find((p) => p.theme === 'Por tras')!.date = '2026-11-25';
   assert.deepEqual(renamePlan(more).plan.map((r) => path.basename(r.to)), [
-    '04_postado 2026-11-03 Estático – Gengiva.png', '09 2026-11-25 Estático – Por tras.png',
-    '10 2026-11-27 Carrossel – consulta – 01.png', '10 2026-11-27 Carrossel – consulta – 02.png',
+    '04_postado Estático – Gengiva.png',
+    '10 - 01 Carrossel – consulta.png', '10 - 02 Carrossel – consulta.png',
   ]);
-  assert.equal(squadName({ number: 4, date: '2026-11-30', format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado 2026-11-30 Estático – A B teste.png');
+  assert.equal(squadName({ number: 4, format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado Estático – A B teste.png');
+  assert.equal(squadName({ number: 3, format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), '03 - 02 Carrossel – Mitos.png');
 });
 
 test('renomeia em duas fases (troca em cadeia) sem perder arquivo', () => {

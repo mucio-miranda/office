@@ -310,14 +310,14 @@ test('postado pela página Posts: os arquivos vão para POSTADOS e desfazer devo
   const office = (await call('GET', O)).json.office;
   const mesDir = path.join(office.rootPath, 'CLIENTES', 'MARIA TESTE', 'MES-TESTE');
   mkdirSync(mesDir, { recursive: true });
-  const f1 = path.join(mesDir, '07 Carrossel – Postar hoje – 01.png');
-  const f2 = path.join(mesDir, '07 Carrossel – Postar hoje – 02.png');
+  const f1 = path.join(mesDir, '07 - 01 Carrossel – Postar hoje.png');
+  const f2 = path.join(mesDir, '07 - 02 Carrossel – Postar hoje.png');
   writeFileSync(f1, 'a'); writeFileSync(f2, 'b');
   const base = { clientId: c.id, postId: null, files: [f1, f2], theme: 'Postar hoje', format: 'carrossel', date: '2026-11-21' };
   const r = await call('POST', `${O}/agenda`, { ...base, state: 'postado' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(r.json.moved, 2);
-  const moved = path.join(mesDir, 'POSTADOS', '07_postado 2026-11-21 Carrossel – Postar hoje – 01.png');
+  const moved = path.join(mesDir, 'POSTADOS', '07_postado - 01 Carrossel – Postar hoje.png');
   assert.ok(has(moved) && !has(f1), 'foi para POSTADOS com o nome de postado');
   assert.ok(r.json.files.some((f: string) => f === moved), 'o post aponta para o arquivo novo');
   const back = await call('POST', `${O}/agenda`, { ...base, postId: r.json.id, files: r.json.files, state: 'pronto' });

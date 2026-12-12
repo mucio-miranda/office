@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Client, ContentPost, Office } from '@office/shared';
-import { deliverPost, finalName, finalsOf, loteDir } from './deliver.ts';
+import { deliverPost, finalName, finalsOf, loteDir, orderInMonth } from './deliver.ts';
 import { driveFileId } from './driveId.ts';
 
 const post = (over: Partial<ContentPost> = {}): ContentPost => ({
@@ -30,9 +30,17 @@ function setup() {
   return { root, cli, work, office, client };
 }
 
-test('nome final: data, formato, tema sem caracteres proibidos e NN só com mais de um arquivo', () => {
-  assert.equal(finalName(post(), 0, 5, '.PNG'), '2026-12-02 Carrossel – Prisão preventiva x temporária – 01.png');
-  assert.equal(finalName(post({ format: 'estatico', theme: 'A/B: teste.' }), 0, 1, '.jpg'), '2026-12-02 Estático – A B teste.jpg');
+test('nome final: ordem de postagem primeiro (NN - LL), sem data, tema sem caracteres proibidos e LL só com mais de um arquivo', () => {
+  assert.equal(finalName(post({ number: 3 }), 1, 5, '.PNG'), '03 - 02 Carrossel – Prisão preventiva x temporária.png');
+  assert.equal(finalName(post({ number: 4, format: 'estatico', theme: 'A/B: teste.' }), 0, 1, '.jpg'), '04 Estático – A B teste.jpg');
+});
+
+test('ordem no mês: a peça sem número ganha a posição pela data, sem repetir número ocupado', () => {
+  const p = (id: string, date: string, number: number | null, status = 'drive') => ({ id, date, number, theme: id, status } as Pick<ContentPost, 'id' | 'date' | 'number' | 'theme' | 'status'>);
+  const month = [p('a', '2026-12-01', null), p('b', '2026-12-05', null), p('c', '2026-12-09', null), p('x', '2026-12-03', null, 'cancelado'), p('nov', '2026-11-30', null)];
+  assert.equal(orderInMonth(month[2], month), 3);
+  assert.equal(orderInMonth({ ...month[1], number: 7 }, month), 7, 'número que já existe fica');
+  assert.equal(orderInMonth(month[0], [...month, p('d', '2026-12-10', 1)]), 2, '1 ocupado: vai depois do maior');
 });
 
 test('finais: os da pasta FINAL em ordem numérica; lote é a pasta logo abaixo de TRABALHOS', () => {
@@ -49,7 +57,7 @@ test('entrega na pasta do mês da POSTAGEM, confere o hash e reentrega guarda a 
   if (typeof r === 'string') return assert.fail(r);
   const mes = path.join(cli, 'REDES SOCIAIS', '2026-12 Dezembro – Maria Exemplo');
   assert.equal(r.dir, mes);
-  assert.deepEqual(readdirSync(mes).sort(), [1, 2, 3].map((n) => `2026-12-02 Carrossel – Prisão preventiva x temporária – 0${n}.png`));
+  assert.deepEqual(readdirSync(mes).sort(), [1, 2, 3].map((n) => `01 - 0${n} Carrossel – Prisão preventiva x temporária.png`));
   assert.equal(r.delivered[0].version, 1);
 
   // mesmo conteúdo: não copia de novo
@@ -64,7 +72,7 @@ test('entrega na pasta do mês da POSTAGEM, confere o hash e reentrega guarda a 
   if (typeof fix === 'string') return assert.fail(fix);
   assert.equal(fix.delivered.length, 1);
   assert.equal(fix.delivered[0].version, 2);
-  assert.equal(readFileSync(path.join(mes, '2026-12-02 Carrossel – Prisão preventiva x temporária – 02.png'), 'utf8'), 'dois corrigido');
+  assert.equal(readFileSync(path.join(mes, '01 - 02 Carrossel – Prisão preventiva x temporária.png'), 'utf8'), 'dois corrigido');
   assert.ok(fix.delivered[0].previous!.includes(path.join('2026-11-15 artes dezembro', '_versoes')));
   assert.equal(readFileSync(fix.delivered[0].previous!, 'utf8'), 'dois');
 });

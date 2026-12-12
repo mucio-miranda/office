@@ -130,7 +130,7 @@ Quem quiser endurecer o binário pode desligá-lo e apontar `OFFICE_RENDER_CMD` 
   `autoOf` (posts do calendário por status, peças e fotos de ENSAIOS na pasta do mês). Rotas em `/api/offices/:id/mes/:AAAA-MM` e
   `/clients/:id/mes/:AAAA-MM[/pecas|/atribuir|/aplicar]`.
 - Organizador (`server/src/clients/month.ts`): lê a pasta do mês (raiz, POSTADOS e VÍDEOS; RESERVAS e DESCARTADAS ficam de fora), agrupa as
-  lâminas em peças pelo nome (`NN[_postado] AAAA-MM-DD Formato – Tema – LL`, o formato da entrega da Mesa e `Reels – …`) e liga cada peça
+  lâminas em peças pelo nome (`NN[_postado][ - LL] Formato – Tema`, desde 12/12/2026; os antigos `NN[_postado] AAAA-MM-DD Formato – Tema – LL`, o da entrega antiga da Mesa e `Reels – …`) e liga cada peça
   ao `content_posts` que tem os mesmos arquivos. Arrastar para um dia cria ou move o post.
 - "Aplicar na pasta" (`renamePlan` + `runRenames`): renomeia no padrão do squad sem mudar números existentes, em duas fases (nome
   temporário e depois o final), nunca sobrescreve, grava em `folder_renames` e desfaz por `/renomeacoes/:id/desfazer`.
