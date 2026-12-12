@@ -24,12 +24,12 @@ export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '
 
 /**
  * Nome final do arquivo `i` (0, 1…) de `total`: `NN - LL Formato – Tema`. NN é a ordem de postagem da peça no mês
- * (`number`, ou 1 sem número); o LL só aparece quando a peça tem mais de um arquivo (carrossel).
+ * (`number`, ou 1 sem número); o LL aparece no carrossel e em peça de mais de um arquivo.
  */
 export function finalName(post: Pick<ContentPost, 'number' | 'format' | 'theme'>, i: number, total: number, ext: string) {
   const theme = safeName(post.theme).slice(0, 80) || 'Sem tema';
   const nn = String(post.number ?? 1).padStart(2, '0');
-  const ll = total > 1 ? ` - ${String(i + 1).padStart(2, '0')}` : '';
+  const ll = total > 1 || post.format === 'carrossel' ? ` - ${String(i + 1).padStart(2, '0')}` : '';
   return `${nn}${ll} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${ext.toLowerCase()}`;
 }
 

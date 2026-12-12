@@ -68,18 +68,37 @@ test('o plano numera pela data, mantém as postadas e não troca vídeos', () =>
   const { plan, skipped } = renamePlan(pieces);
   const names = plan.map((r) => path.basename(r.to));
   // números existentes ficam; o nome antigo (com data) passa para o novo (ordem primeiro, sem data)
-  assert.deepEqual(names, ['01_postado Estático – Gengiva.png', '07 - 01 Carrossel – Limpeza.png', '07 - 02 Carrossel – Limpeza.png', '09 Estático – Por tras.png']);
-  assert.equal(skipped.length, 1);
+  assert.deepEqual(names, ['01_postado Estático – Gengiva.png', '07 - 01 Carrossel – Limpeza.png', '07 - 02 Carrossel – Limpeza.png', '09 Estático – Por tras.png', '01 Reels – VIDEO 01 - Juri.mp4']);
+  assert.equal(skipped.length, 0);
   // sem número e sem data no nome: ganha a data do post e o próximo número livre; postada sem _postado ganha o sufixo
   const more = groupPieces([`${d}/09 Estático – Por tras.png`, `${d}/consulta-1.png`, `${d}/consulta-2.png`, `${d}/POSTADOS/04 2026-11-03 Estático – Gengiva.png`],
     [{ id: 'p1', files: [`${d}/consulta-1.png`], date: '2026-11-27', format: 'carrossel', theme: 'Consulta', number: null, status: 'drive' }]);
   more.find((p) => p.theme === 'Por tras')!.date = '2026-11-25';
   assert.deepEqual(renamePlan(more).plan.map((r) => path.basename(r.to)), [
     '04_postado Estático – Gengiva.png',
-    '10 - 01 Carrossel – consulta.png', '10 - 02 Carrossel – consulta.png',
+    '10 - 01 Carrossel – Consulta.png', '10 - 02 Carrossel – Consulta.png',
   ]);
   assert.equal(squadName({ number: 4, format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado Estático – A B teste.png');
   assert.equal(squadName({ number: 3, format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), '03 - 02 Carrossel – Mitos.png');
+});
+
+test('transição NN - LL - data (dezembro de 2026) e reels soltos ligados ao calendário viram o padrão novo', () => {
+  const d = 'X:/mes', v = `${d}/VÍDEOS – Dezembro`;
+  assert.deepEqual(parseName('01 - 03 - 2026-12-12 Carrossel – Porto Resort 3 vem aí.jpg'),
+    { number: 1, posted: false, date: '2026-12-12', format: 'carrossel', theme: 'Porto Resort 3 vem aí', slide: 3 });
+  assert.equal(parseName('02 Reels – Lista 2027 – capa.png')?.slide, 0);
+  const pieces = groupPieces([
+    `${d}/01 - 01 - 2026-12-12 Carrossel – Porto vem aí.jpg`, `${d}/01 - 02 - 2026-12-12 Carrossel – Porto vem aí.jpg`,
+    `${d}/04 - 01 - 2026-12-19 Carrossel – Premium.jpg`,
+    `${v}/09.12 - PORTO RESORT - VOCE SABIA - FERNANDA.mp4`,
+  ], [
+    { id: 'c1', files: [], deliveries: [{ to: `${d}/01 - 01 - 2026-12-12 Carrossel – Porto vem aí.jpg` } as never], date: '2026-12-12', format: 'carrossel', theme: 'Porto vem aí', number: 1, status: 'drive' },
+    { id: 'r1', files: [`${v}/09.12 - PORTO RESORT - VOCE SABIA - FERNANDA.mp4`], date: '2026-12-09', format: 'reels', theme: 'Porto Resort - Você sabia?', number: 1, status: 'drive' },
+  ]);
+  assert.equal(pieces.find((p) => p.postId === 'c1')?.files.length, 2, 'ligado pela entrega da Mesa');
+  assert.deepEqual(renamePlan(pieces).plan.map((r) => path.basename(r.to)), [
+    '01 - 01 Carrossel – Porto vem aí.jpg', '01 - 02 Carrossel – Porto vem aí.jpg', '04 - 01 Carrossel – Premium.jpg', '01 Reels – Porto Resort - Você sabia.mp4',
+  ]);
 });
 
 test('renomeia em duas fases (troca em cadeia) sem perder arquivo', () => {

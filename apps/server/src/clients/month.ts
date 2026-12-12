@@ -35,7 +35,9 @@ const formatOf = (s: string) => FORMAT_OF[s.trim().toLowerCase()] ?? null;
 const FORMATS = 'Estático|Estatico|Carrossel|Reels|Reel|Story|Stories|Capa de reels';
 
 // NN[_postado][ - LL] Formato – Tema (padrão desde 12/12/2026)
-const ORDEM = new RegExp(`^(\\d{1,3})(_postado)?(?:\\s+-\\s+(\\d{1,2}))?\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(?:\\s*\\(\\d+\\))?$`, 'i');
+const ORDEM = new RegExp(`^(\\d{1,3})(_postado)?(?:\\s+-\\s+(\\d{1,2}))?\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(\\s+[–-]\\s+capa)?(?:\\s*\\(\\d+\\))?$`, 'i');
+// NN - LL - AAAA-MM-DD Formato – Tema (transição usada em dezembro de 2026)
+const HIBRIDO = new RegExp(`^(\\d{1,3})\\s+-\\s+(\\d{1,2})\\s+-\\s+(\\d{4}-\\d{2}-\\d{2})\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(?:\\s*\\(\\d+\\))?$`, 'i');
 // NN[_postado] [AAAA-MM-DD|sem data] Formato – Tema[ – LL]
 const SQUAD = new RegExp(`^(\\d{1,3})(_postado)?\\s+(?:(\\d{4}-\\d{2}-\\d{2})|sem data)?\\s*(${FORMATS})\\s+[–-]\\s+(.+?)(?:\\s+[–-]\\s+(\\d{1,2}))?(?:\\s*\\(\\d+\\))?$`, 'i');
 // AAAA-MM-DD Formato – Tema[ – NN] (entrega da Mesa)
@@ -57,7 +59,9 @@ export interface ParsedName {
 export function parseName(file: string): ParsedName | null {
   const stem = path.basename(file, path.extname(file)).trim();
   let m = stem.match(ORDEM);
-  if (m) return { number: Number(m[1]), posted: !!m[2], date: null, format: formatOf(m[4]), theme: m[5].trim(), slide: m[3] ? Number(m[3]) : null };
+  if (m) return { number: Number(m[1]), posted: !!m[2], date: null, format: formatOf(m[4]), theme: m[5].trim(), slide: m[6] ? 0 : m[3] ? Number(m[3]) : null };
+  m = stem.match(HIBRIDO);
+  if (m) return { number: Number(m[1]), posted: false, date: m[3], format: formatOf(m[4]), theme: m[5].trim(), slide: Number(m[2]) };
   m = stem.match(SQUAD);
   if (m) return { number: Number(m[1]), posted: !!m[2], date: m[3] ?? null, format: formatOf(m[4]), theme: m[5].trim(), slide: m[6] ? Number(m[6]) : null };
   m = stem.match(MESA);
@@ -67,11 +71,16 @@ export function parseName(file: string): ParsedName | null {
   return null;
 }
 
-/** Nome padrão do squad para o arquivo `i` de `total` da peça: `NN[_postado][ - LL] Formato – Tema`, sem data. */
+/**
+ * Nome padrão do squad para o arquivo `i` de `total` da peça: `NN[_postado][ - LL] Formato – Tema`, sem data. O LL entra
+ * no carrossel (mesmo com uma lâmina só, enquanto as outras não chegam) e em peça de vários arquivos; no reels, a imagem
+ * é a capa: `NN Reels – Tema – capa`.
+ */
 export function squadName(p: { number: number; format: PostFormat; theme: string }, i: number, total: number, ext: string, posted = false) {
   const nn = String(p.number).padStart(2, '0') + (posted ? '_postado' : '');
   const theme = safeName(p.theme).slice(0, 80) || 'Sem tema';
-  const ll = total > 1 ? ` - ${String(i + 1).padStart(2, '0')}` : '';
+  if (p.format === 'reels') return `${nn} ${FORMAT_NAME.reels} – ${theme}${/\.(mp4|mov)$/i.test(ext) ? '' : ' – capa'}${ext.toLowerCase()}`;
+  const ll = total > 1 || p.format === 'carrossel' ? ` - ${String(i + 1).padStart(2, '0')}` : '';
   return `${nn}${ll} ${FORMAT_NAME[p.format]} – ${theme}${ext.toLowerCase()}`;
 }
 
@@ -132,6 +141,8 @@ export function groupPieces(files: string[], posts: (Pick<ContentPost, 'id' | 'f
       g.date = null;
     } else if (post) {
       g.postId = post.id;
+      if (g.number == null) g.number = post.number;
+      if (g.loose && post.theme) g.theme = post.theme;
       // a data do calendário vale mais que a do nome: arrastar para outro dia move a peça antes do "Aplicar na pasta"
       g.date = post.date;
       if (!g.format) g.format = post.format;
@@ -153,20 +164,23 @@ export function piecesOf(office: Office, client: Client, month: string) {
 }
 
 /**
- * Os nomes no padrão do squad para as peças com data. O número que a peça já tem nunca muda (é o do calendário, e a
- * equipe decide quando renumerar); quem não tem número ganha o próximo livre, pela ordem das datas. As postadas ganham
- * `_postado`. Nada muda de pasta.
+ * Os nomes no padrão do squad para as peças com data. O número que a peça já tem (no nome ou no post do calendário)
+ * nunca muda (a equipe decide quando renumerar); quem não tem número ganha o próximo livre, pela ordem das datas. Feed e
+ * reels têm numerações separadas. As postadas ganham `_postado`. Nada muda de pasta.
  */
 export function renamePlan(pieces: MonthPiece[]): { plan: RenamePlan[]; skipped: string[] } {
-  // vídeos e capas de reels ficam com o nome da pasta de vídeos e não entram na numeração do feed
+  // reels (vídeo e capa) ficam na pasta de vídeos, com numeração própria, separada da do feed
   const video = (p: MonthPiece) => p.files.some((f) => /\.(mp4|mov)$/i.test(f));
-  const dated = pieces.filter((p) => p.date && p.format && (!p.loose || p.postId) && !video(p))
-    .sort((a, b) => a.date!.localeCompare(b.date!) || (a.number ?? 999) - (b.number ?? 999));
+  const ok4 = (p: MonthPiece) => p.date && p.format && (!p.loose || p.postId);
+  const byDate = (a: MonthPiece, b: MonthPiece) => a.date!.localeCompare(b.date!) || (a.number ?? 999) - (b.number ?? 999);
+  const feed = pieces.filter((p) => ok4(p) && !video(p)).sort(byDate);
+  const reels = pieces.filter((p) => ok4(p) && video(p)).sort(byDate);
   const plan: RenamePlan[] = [];
   const skipped: string[] = [];
-  for (const p of pieces) if (p.date && video(p)) skipped.push(`${p.theme}: reels mantém o nome da pasta de vídeos`);
-  let n = Math.max(0, ...pieces.map((p) => p.number ?? 0));
-  for (const p of dated) push(p, p.loose ? ++n : p.number ?? ++n, p.posted);
+  let n = Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => p.number ?? 0));
+  for (const p of feed) push(p, p.number ?? ++n, p.posted);
+  let r = Math.max(0, ...pieces.filter(video).map((p) => p.number ?? 0));
+  for (const p of reels) push({ ...p, format: 'reels' }, p.number ?? ++r, p.posted);
   function push(p: MonthPiece, number: number, isPosted: boolean) {
     p.files.forEach((f, i) => {
       const to = path.join(path.dirname(f), squadName({ number, format: p.format!, theme: p.theme }, i, p.files.length, path.extname(f), isPosted));
@@ -220,12 +234,20 @@ export function retargetPosts(officeId: string, clientId: string, renames: Renam
 }
 
 export function applyRenames(office: Office, client: Client, month: string, by: string) {
-  // o nome novo não tem data: a peça com data só no nome antigo vira post do calendário antes, para não perder o dia
-  for (const p of piecesOf(office, client, month).pieces) {
-    if (p.date && p.format && !p.postId && !p.loose && !p.files.some((f) => /\.(mp4|mov)$/i.test(f))) {
-      const row = assignPiece(office.id, client.id, { files: p.files, date: p.date, format: p.format, theme: p.theme, posted: p.posted }, by);
-      if (row && typeof row !== 'string' && p.number != null) update('content_posts', row.id, { number: p.number });
+  // o nome novo não tem data: a peça com data só no nome antigo é ligada ao calendário antes, para não perder o dia.
+  // Se o calendário já tem esse post (mesmo dia e tema, ainda sem arquivos), os arquivos vão para ele; senão nasce um.
+  const key = (t: string) => safeName(t).toLowerCase().replace(/\s+/g, ' ');
+  const { pieces: before } = piecesOf(office, client, month);
+  for (const p of before) {
+    if (!p.date || !p.format || p.postId || p.loose) continue;
+    const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND date = ?', office.id, client.id, p.date);
+    const same = posts.find((x) => x.status !== 'cancelado' && !x.files.length && !x.deliveries.length && key(x.theme) === key(p.theme));
+    if (same) {
+      update('content_posts', same.id, { files: p.files, ...(same.number == null && p.number != null ? { number: p.number } : {}), updatedAt: now(), updatedBy: by });
+      continue;
     }
+    const row = assignPiece(office.id, client.id, { files: p.files, date: p.date, format: p.format, theme: p.theme, posted: p.posted }, by);
+    if (row && typeof row !== 'string' && p.number != null) update('content_posts', row.id, { number: p.number });
   }
   const { pieces } = piecesOf(office, client, month);
   const { plan, skipped } = renamePlan(pieces);
