@@ -4,7 +4,7 @@ import {
   MessageCircle, Plus, Send, SwatchBook, Users, X,
 } from 'lucide-react';
 import { isWorkerVisible } from '@office/shared';
-import { useStore, type PanelId, type Tab } from './lib/store';
+import { useStore, type Tab } from './lib/store';
 import { PAGE_TITLE } from './panels/Panels';
 
 /**
@@ -61,7 +61,7 @@ export function linkProps(go: (newTab: boolean) => void) {
 
 export function TabBar() {
   const s = useStore();
-  const { tabs, activeTab, switchTab, closeTab, openTab, moveTab } = s;
+  const { tabs, activeTab, switchTab, closeTab, moveTab } = s;
   const [unseen, setUnseen] = useState<Record<string, true>>({});
   const drag = useRef<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
