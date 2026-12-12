@@ -18,7 +18,6 @@ import { baseCheck, captionFrom, isInsideAny, latestFiles, marksText, newerFiles
 import { mentionedDirs } from './permissions.ts';
 import { expandCommand, guessKind, listSkills, parseLearnings } from './skills.ts';
 import { triageKind } from './triage.ts';
-import { backgroundOfJob } from './background.ts';
 
 /**
  * Andamento de uma demanda: produção → aprovação → pronto para agendar. A produção é uma etapa só, na conversa contínua
@@ -295,7 +294,7 @@ export function grantDirs(officeId: string, clientId: string, by: string, text: 
 /** Demanda aberta pelo mapa ou pelo quadro: quem faz, o processo, o prazo e a prioridade vêm junto com o pedido. */
 export interface NewRequest { title?: string; dueDate?: string | null; priority?: Demand['priority']; process?: string | null; agentId?: string | null }
 
-export function clientMessage(officeId: string, clientId: string, raw: string, by: string, newRequest: boolean | NewRequest = false, interrupt = false, noRefresh = false, workerId?: string | null): string | null {
+export function clientMessage(officeId: string, clientId: string, raw: string, by: string, newRequest: boolean | NewRequest = false, interrupt = false, _noRefresh = false, workerId?: string | null): string | null {
   const client = getClient(clientId);
   if (!client) return 'Cliente não encontrado.';
   const office = getOffice(officeId);
@@ -304,13 +303,10 @@ export function clientMessage(officeId: string, clientId: string, raw: string, b
   // o pedido vai para a sessão escolhida na conversa (várias podem estar abertas); sem escolha, a mais nova
   const sess = sessionFor(officeId, clientId, workerId, by);
   const jobs = all<AgentJob>("SELECT * FROM jobs WHERE client_id = ? AND worker_id = ? AND (stage IS NULL OR stage != 'aprovacao') ORDER BY created_at DESC", clientId, sess.id);
-  // conversa longa (ou longa e parada): antes do pedido, memória e resumo, e o pedido vai numa conversa limpa. Nunca com
-  // render em segundo plano rodando: a conversa nova não saberia o que ele é (07/12/2026, a troca no meio da fila perdeu o fio)
-  const rendering = jobs.some((j) => backgroundOfJob(j.id).some((t) => t.status === 'rodando' || t.status === 'esperando'));
-  if (!noRefresh && !rendering && !jobs.some((j) => ['fila', 'rodando', 'aguardando'].includes(j.status)) && needsRefresh(sess.sessionId ?? null, jobs)) {
-    const e = startRefresh(office, client, sess, raw, by, newRequest);
-    if (!e) return null;
-  }
+  // cada sessão funciona como uma sessão do Claude Code no terminal: segue sempre a mesma conversa (o próprio Claude Code
+  // resume quando enche) e o contexto vem da documentação (CLAUDE.md da REZZU e do cliente, memória, skills). A conversa
+  // nova automática com turno de resumo saiu em 12/12/2026: custava ~20% do gasto e o terminal não faz isso. Para outra
+  // tarefa, abra outra sessão do cliente.
   try {
     if (!newRequest) {
       const active = jobs.find((j) => ['fila', 'rodando', 'aguardando'].includes(j.status));
@@ -796,16 +792,6 @@ export function publishReminders() {
 // ---------- conversa nova: a mesma pessoa, com a memória do cliente e o resumo da conversa anterior ----------
 
 const REFRESH = '## Conversa nova';
-/**
- * Contexto (tokens relidos a cada passo) a partir do qual o próximo pedido começa uma conversa limpa. Era 60 mil, mas a
- * sessão já nasce com ~50 mil (regras, skills, memória): quase todo segundo pedido virava turno de resumo + conversa nova
- * fria (12/12/2026: 128 resumos e 141 recomeços em 14 dias, ~20% do gasto). Continuar relendo do cache sai 10x mais barato.
- */
-export const REFRESH_TOKENS = 150_000;
-/** Parada há mais disto e ainda grande: também recomeça (o cache já esfriou e reescrever tudo custa mais que o resumo). */
-export const REFRESH_IDLE_HOURS = 24;
-export const REFRESH_IDLE_TOKENS = 90_000;
-
 /** A memória do cliente: lida sozinha pelo Claude Code em toda conversa aberta na pasta dele (Office e terminal). */
 export function memoryFile(office: Office, client: Client) {
   const dir = jobCwd(office, client);
@@ -819,18 +805,6 @@ function summaryFile(office: Office, client: Client) {
   const d = new Date();
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
   return path.join(docs, 'CONVERSAS', `RESUMO ${stamp}.md`);
-}
-
-/** A conversa do cliente passou do ponto: grande, ou parada há mais de um dia e ainda considerável. */
-export function needsRefresh(sessionId: string | null, jobs: AgentJob[]) {
-  if (!sessionId) return false;
-  const mine = jobs.filter((j) => j.sessionId === sessionId);
-  const ctx = mine.reduce((m, j) => Math.max(m, j.contextTokens ?? 0), 0);
-  const last = mine[0];
-  if (!last || !ctx) return false;
-  if (ctx >= REFRESH_TOKENS) return true;
-  const idleH = (Date.now() - Date.parse(last.updatedAt)) / 3_600_000;
-  return idleH >= REFRESH_IDLE_HOURS && ctx >= REFRESH_IDLE_TOKENS;
 }
 
 /** Os passos de memória do cliente e resumo da conversa (conversa longa e fechamento de sessão). */
@@ -848,37 +822,6 @@ function memorySteps(mem: string | null, summary: string) {
     `${mem ? '2' : '1'}. Escreva o resumo desta conversa em \`${summary}\` (crie a pasta se faltar), em até uma página: o que está em andamento e em que ponto, o que espera aprovação, os últimos arquivos entregues (caminhos) e os combinados recentes que ainda não viraram regra.`,
   ];
 }
-
-/**
- * Antes do pedido: na conversa atual, o titular atualiza a memória do cliente e escreve o resumo; quando termina, a
- * conversa recomeça limpa (mesmo funcionário) e o pedido segue nela, com o resumo lido antes. O pedido fica guardado
- * na própria tarefa, para não se perder se o Office reiniciar no meio.
- */
-function startRefresh(office: Office, client: Client, titular: Worker, raw: string, by: string, newRequest: boolean | NewRequest) {
-  const last = one<AgentJob>('SELECT agent_id, context_tokens FROM jobs WHERE client_id = ? AND session_id = ? ORDER BY updated_at DESC LIMIT 1', client.id, titular.sessionId ?? null);
-  const agentId = last?.agentId ?? one<{ id: string }>("SELECT id FROM agents WHERE office_id = ? ORDER BY slug = 'gerente' DESC LIMIT 1", office.id)!.id;
-  const mem = memoryFile(office, client);
-  const summary = summaryFile(office, client);
-  const pending = Buffer.from(JSON.stringify({ raw, by, newRequest, workerId: titular.id }), 'utf8').toString('base64');
-  enqueueJob({
-    officeId: office.id, agentId, demandId: null, clientId: client.id, workerId: titular.id, cwd: jobCwd(office, client), createdBy: by,
-    display: `${raw}\n\n(Conversa longa: antes, ${titular.name} atualiza a memória do cliente e o resumo, e segue numa conversa nova.)`,
-    prompt: [
-      REFRESH,
-      '',
-      `Esta conversa ficou longa (${Math.round((last?.contextTokens ?? 0) / 1000)} mil tokens relidos a cada passo). O próximo pedido vai começar numa conversa limpa, com você mesmo, lendo a memória do cliente e um resumo desta conversa. Antes disso, sem começar trabalho novo:`,
-      '',
-      ...memorySteps(mem, summary),
-      '',
-      'Responda só com "ok".',
-      '',
-      `<!-- pedido-pendente: ${pending} -->`,
-      `<!-- resumo: ${summary} -->`,
-    ].join('\n'),
-  });
-  return null;
-}
-
 
 const CLOSE_MARK = '<!-- fechar-sessao -->';
 

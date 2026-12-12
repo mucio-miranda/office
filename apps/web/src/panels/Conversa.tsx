@@ -317,7 +317,7 @@ export function Conversa({ c, session, view, setView, sessions, resume, onSessio
         <span className="spacer" />
         {!!active?.contextTokens && (
           <span className={`muted small mono ${active.contextTokens > 60_000 ? 'ctx-high' : ''}`}
-            title="Tamanho da conversa: o funcionário relê isso a cada passo. Acima de 60 mil, o próximo pedido começa uma conversa nova com a memória do cliente.">
+            title="Tamanho da conversa: o funcionário relê isso a cada passo. Conversa grande e parada há mais de 1 hora custa caro para retomar: para outra tarefa, abra outra sessão.">
             contexto {Math.round(active.contextTokens / 1000)} mil
           </span>
         )}
