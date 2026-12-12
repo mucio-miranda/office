@@ -796,11 +796,15 @@ export function publishReminders() {
 // ---------- conversa nova: a mesma pessoa, com a memória do cliente e o resumo da conversa anterior ----------
 
 const REFRESH = '## Conversa nova';
-/** Contexto (tokens relidos a cada passo) a partir do qual o próximo pedido começa uma conversa limpa. */
-export const REFRESH_TOKENS = 60_000;
-/** Parada há mais disto e ainda grande: também recomeça. */
+/**
+ * Contexto (tokens relidos a cada passo) a partir do qual o próximo pedido começa uma conversa limpa. Era 60 mil, mas a
+ * sessão já nasce com ~50 mil (regras, skills, memória): quase todo segundo pedido virava turno de resumo + conversa nova
+ * fria (12/12/2026: 128 resumos e 141 recomeços em 14 dias, ~20% do gasto). Continuar relendo do cache sai 10x mais barato.
+ */
+export const REFRESH_TOKENS = 150_000;
+/** Parada há mais disto e ainda grande: também recomeça (o cache já esfriou e reescrever tudo custa mais que o resumo). */
 export const REFRESH_IDLE_HOURS = 24;
-export const REFRESH_IDLE_TOKENS = 35_000;
+export const REFRESH_IDLE_TOKENS = 90_000;
 
 /** A memória do cliente: lida sozinha pelo Claude Code em toda conversa aberta na pasta dele (Office e terminal). */
 export function memoryFile(office: Office, client: Client) {

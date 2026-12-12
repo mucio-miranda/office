@@ -1,4 +1,5 @@
 import { startCodexJob } from './codex-production.ts';
+import { continuationPrompt } from './continuation.ts';
 import { changedSkillFiles, skillsFingerprint } from './curator.ts';
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -457,8 +458,10 @@ async function start(jobId: string, typed: string, resume: boolean) {
   const codex = !reviewer && helper?.provider === 'codex';
   const engine = codex ? 'GPT Codex' : 'Claude Code';
   const session = holder ? holder.sessionId ?? null : conversation ? conversation.sessionId ?? null : (resume ? job.sessionId : null);
-  // sem sessão para retomar, a mensagem precisa levar o pedido inteiro junto
-  const input = !session && typed !== job.prompt ? `${job.prompt}\n\n${typed}` : typed;
+  // sem sessão para retomar, a mensagem precisa levar o pedido junto: inteiro na primeira vez; se a tarefa já rodou numa
+  // conversa anterior (conversa nova), só o cabeçalho e as regras, para não recomeçar o processo do zero
+  const continuing = !session && !!job.sessionId && !codex;
+  const input = !session && typed !== job.prompt ? `${continuing ? continuationPrompt(job.prompt) : job.prompt}\n\n${typed}` : typed;
   // quanto a sessão retomada já tinha custado, para somar só o que esta rodada gastou
   let sessionTotal = session ? (holder?.sessionId === session ? holder.sessionCost ?? 0 : conversation?.sessionId === session ? conversation.sessionCost ?? 0 : job.sessionCost ?? 0) : 0;
   // o cliente guarda a última conversa usada (telas e rotinas antigas); a sessão guarda a dela
