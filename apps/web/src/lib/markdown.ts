@@ -21,8 +21,19 @@ const md = new Marked({
   },
 });
 
+/**
+ * Cache do HTML pronto: a conversa redesenha a cada tecla e a cada evento do servidor, e refazia o markdown e o
+ * DOMPurify de todas as mensagens (centenas) toda vez; era isso que atrasava a digitação (12/12/2026).
+ */
+const cache = new Map<string, string>();
+const CACHE_MAX = 4000;
+
 /** Markdown do agente → HTML seguro (tabelas, listas, títulos, código, citações, links). */
 export function renderMarkdown(src: string) {
-  const html = md.parse(src, { async: false }) as string;
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['target', 'data-path'] });
+  const hit = cache.get(src);
+  if (hit !== undefined) return hit;
+  const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, { ADD_ATTR: ['target', 'data-path'] });
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
+  cache.set(src, html);
+  return html;
 }

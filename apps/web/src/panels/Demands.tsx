@@ -47,7 +47,9 @@ export function Demands() {
   const [filter, setFilter] = useState('');
   const [over, setOver] = useState<DemandStatus | null>(null);
   const [, tick] = useState(0);
-  useEffect(() => { const id = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(id); }, []);
+  // relógio só com cronômetro ligado: antes redesenhava o quadro inteiro a cada segundo, mesmo em aba escondida
+  const timing = demands.some((d) => d.timerStartedAt);
+  useEffect(() => { if (!timing) return; const id = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(id); }, [timing]);
   useEffect(() => {
     // 'nova' abre o formulário de demanda em branco (fim do tour)
     if (panelArg === 'nova') setEditing({ status: 'a_fazer', kind: 'video', priority: 'media' });
