@@ -37,6 +37,7 @@ const weekdayOf = (d: string) => WEEK[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const todayStr = () => { const d = new Date(Date.now() - 3 * 3600_000); return d.toISOString().slice(0, 10); };
 const lastDay = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0, 12)).toISOString().slice(0, 10); };
 const nextYm = (ym: string) => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
+const hideBroken = (e: { currentTarget: HTMLImageElement }) => { e.currentTarget.style.visibility = 'hidden'; };
 const fmtCount = (r: Record<Letter, number>) => (['E', 'C', 'R'] as Letter[]).filter((l) => r[l]).map((l) => `${r[l]}${l}`).join(' ') || '0';
 const STATE_LABEL: Record<Crossed['state'], string> = { publicado: 'No feed', estoque: 'Estoque (não está no feed)', 'nao-conferido': 'Não conferido (leia o feed)', 'fora-do-alcance': 'Antiga demais para a leitura do feed' };
 const ago = (iso: string | null) => {
@@ -179,7 +180,7 @@ export function ConferenciaPanel() {
           <div>
             {noneRead
               ? <h2>Leia o Instagram para saber o que falta até {br(data.period.to)}</h2>
-              : <h2>{data.missing ? <>Faltam <b className="conf-num-bad">{data.missing} post{data.missing === 1 ? '' : 's'}</b> para cobrir até {br(data.period.to)}</> : <>Tudo coberto até {br(data.period.to)}</>}</h2>}
+              : <h2>{data.missing ? <>Faltam <b className="conf-num-bad">{data.missing} post{data.missing === 1 ? '' : 's'}</b> para cobrir até {br(data.period.to)}</> : <>Tudo coberto até {br(data.period.to)}</>}{read.length < data.clients.length && <span className="conf-partial"> nos {read.length} cliente{read.length === 1 ? '' : 's'} já lido{read.length === 1 ? '' : 's'}</span>}</h2>}
             <p className="muted small">
               {data.clients.length} clientes · hoje {br(data.today)} · {noneRead ? 'feed ainda não lido' : `feed lido ${ago(oldestRead)} em ${read.length} de ${data.clients.length}`}
               {withHandle.length < data.clients.length && <> · {data.clients.length - withHandle.length} sem @ do Instagram</>}
@@ -212,7 +213,7 @@ export function ConferenciaPanel() {
 
           {tab === 'clientes' && (
             <table className="conf-sum">
-              <thead><tr><th>Cliente</th><th className="num">Dias vazios</th><th className="num">Estoque pronto</th><th className="num">No ar no mês</th><th>Último post</th><th>Alertas</th><th /></tr></thead>
+              <thead><tr><th>Cliente</th><th className="num">Dias vazios</th><th className="num">Estoque pronto</th><th className="num">No ar no mês</th><th>Último post</th><th>Alertas</th><th>Feed lido</th></tr></thead>
               <tbody>
                 {rows.map((c) => {
                   const s = c.summary;
@@ -258,8 +259,8 @@ export function ConferenciaPanel() {
                             {items.map((it, i) => (
                               <div key={i} className={`conf-item st-${it.state}`} draggable={it.state === 'sugerido' && can} onDragStart={() => it.pieceKey && setDrag({ client: c.id, pieceKey: it.pieceKey })}
                                 title={`${it.theme}${it.approx ? ' (data aproximada)' : ''}`}>
-                                {it.feed ? <img src={`/api/offices/${office!.id}/conferencia/thumb/${it.feed.code}`} alt="" loading="lazy" />
-                                  : it.file ? <img src={`/api/offices/${office!.id}/thumb?w=96&path=${encodeURIComponent(it.file)}`} alt="" loading="lazy" /> : <span className="conf-noimg" />}
+                                {it.feed ? <img src={`/api/offices/${office!.id}/conferencia/thumb/${it.feed.code}`} alt="" loading="lazy" onError={hideBroken} />
+                                  : it.file ? <img src={`/api/offices/${office!.id}/thumb?w=96&path=${encodeURIComponent(it.file)}`} alt="" loading="lazy" onError={hideBroken} /> : <span className="conf-noimg" />}
                                 <span className="conf-letter" title={it.letter === 'E' ? 'Estático' : it.letter === 'C' ? 'Carrossel' : it.letter === 'R' ? 'Reels' : ''}>{it.letter ?? '?'}</span>
                                 <span className="conf-theme">{it.state === 'sugerido' ? '* ' : ''}{it.theme}</span>
                               </div>
@@ -374,7 +375,7 @@ function ClientDetail({ c, officeId, can, reading, today, onClose, onRead, onSim
         <div className="conf-pieces">
           {pieces.map((x) => (
             <div key={x.piece.key} className={`conf-piece ps-${x.state}`}>
-              <img src={`/api/offices/${officeId}/thumb?w=160&path=${encodeURIComponent(x.piece.probe[0] ?? x.piece.files[0])}`} alt="" loading="lazy" />
+              <img src={`/api/offices/${officeId}/thumb?w=160&path=${encodeURIComponent(x.piece.probe[0] ?? x.piece.files[0])}`} alt="" loading="lazy" onError={hideBroken} />
               <div className="conf-piece-body">
                 <div><b>{x.piece.number != null ? `${String(x.piece.number).padStart(2, '0')} ` : ''}{x.piece.theme}</b> <span className="muted small">{x.piece.format} · {x.piece.files.length} arquivo{x.piece.files.length === 1 ? '' : 's'} · pasta {x.piece.kind}</span></div>
                 <div className="small">{STATE_LABEL[x.state]}{x.feed && <> · no feed em {br(x.feed.date)}{x.feed.approx ? ' (aprox.)' : ''} <a href={x.feed.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></>}{x.suggested && <> · sugestão: {br(x.suggested)}</>}</div>
@@ -393,7 +394,7 @@ function ClientDetail({ c, officeId, can, reading, today, onClose, onRead, onSim
           <div className="conf-pieces">
             {c.orphans.map((o) => (
               <div key={o.code} className="conf-piece">
-                <img src={`/api/offices/${officeId}/conferencia/thumb/${o.code}`} alt="" loading="lazy" />
+                <img src={`/api/offices/${officeId}/conferencia/thumb/${o.code}`} alt="" loading="lazy" onError={hideBroken} />
                 <div className="conf-piece-body"><div>{br(o.date)}{o.approx ? ' (aprox.)' : ''} · {o.format}</div><a className="small" href={o.url} target="_blank" rel="noreferrer">{o.url}</a></div>
               </div>
             ))}

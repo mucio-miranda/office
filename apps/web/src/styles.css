@@ -1917,11 +1917,12 @@ body { cursor: var(--cur-arrow), default; }
 .conf-seg { display: inline-flex; border: 1px solid var(--input); border-radius: var(--radius); overflow: hidden; height: 32px; }
 .conf-seg > button, .conf-seg > label { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--foreground); font-size: 13px; cursor: pointer; font-variant-numeric: tabular-nums; }
 .conf-seg > * + * { border-left: 1px solid var(--input) !important; }
+.conf-seg .conf-seg-date { display: inline-flex; flex-direction: row; flex-wrap: nowrap; white-space: nowrap; align-items: center; margin: 0; }
 .conf-seg small { color: var(--muted-foreground); font-size: 11px; }
 .conf-seg .on { background: var(--primary); color: var(--primary-foreground); }
 .conf-seg .on small { color: inherit; opacity: .75; }
 .conf-seg input[type=number] { width: 40px; height: 22px; padding: 0 4px; font-size: 12px; text-align: center; }
-.conf-seg input[type=date] { height: 22px; padding: 0 4px; font-size: 12px; border: 0; background: transparent; color: inherit; }
+.conf-seg input[type=date] { width: 130px; color-scheme: inherit; height: 22px; padding: 0 4px; font-size: 12px; border: 0; background: transparent; color: inherit; }
 .conf-error { display: flex; gap: 8px; align-items: center; color: var(--error); font-size: 13px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--error) 6%, transparent); }
 .conf-skeleton { display: flex; flex-direction: column; gap: 10px; }
 .conf-skeleton div { height: 40px; border-radius: var(--radius); background: var(--muted); animation: conf-pulse 1.2s ease-in-out infinite alternate; }
@@ -1933,6 +1934,7 @@ body { cursor: var(--cur-arrow), default; }
 .conf-answer-actions { display: flex; gap: 8px; align-items: center; }
 .conf-answer-actions button:not(.icon) { height: 34px; display: inline-flex; align-items: center; gap: 6px; }
 .conf-num-bad { color: var(--error); font-weight: 650; }
+.conf-partial { font-size: 14px; font-weight: 400; color: var(--muted-foreground); }
 .conf-num-ok { color: var(--done); display: inline-flex; align-items: center; gap: 3px; font-weight: 600; }
 .spin { animation: conf-spin 1s linear infinite; }
 @keyframes conf-spin { to { transform: rotate(360deg); } }

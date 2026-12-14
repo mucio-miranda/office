@@ -257,7 +257,7 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
     if (post.pinned && post.date < period.from) continue;
     const c = crossed.find((x) => x.feed?.code === post.code);
     put(post.date, {
-      state: 'publicado', letter: LETTER[post.format], theme: c ? c.piece.theme : post.alt ? `No feed: ${shortAlt(post.alt)}` : 'No feed (fora do Drive)',
+      state: 'publicado', letter: LETTER[post.format], theme: c ? c.piece.theme : `Fora do Drive (${post.format === 'reels' ? 'Reels' : post.format === 'carrossel' ? 'carrossel' : 'post'})`,
       number: c?.piece.number ?? null, file: c ? fileOf(c.piece) : null, feed: post, pieceKey: c?.piece.key ?? null, approx: post.approx,
     });
   }
@@ -326,7 +326,7 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
 const shortAlt = (alt: string) => {
   // "Photo by X on December 11, 2026. May be an image of text that says '…'" → o trecho do texto, se houver
   const said = alt.match(/(?:says|diz(?:endo)?)\s+['"“]?(.+?)['"”]?\.?$/i)?.[1];
-  return (said ?? alt.replace(/^(Photo|Foto)\b[^.]*\.\s*/i, '')).slice(0, 70) || 'post';
+  return (said ?? alt.replace(/^(Photo|Foto|Video|V[ií]deo)\b[^.]*\.\s*/i, '')).slice(0, 70) || 'post';
 };
 
 // ---------- squad: grade, totais e texto para WhatsApp ----------
