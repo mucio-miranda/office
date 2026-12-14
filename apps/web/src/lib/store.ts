@@ -7,7 +7,7 @@ import { api, getToken, setToken } from './api';
 import { desktop } from './desktop';
 import { setAgentDesks, setBaseRooms, setCustomRooms, setWallStyles } from '../office/layout';
 
-export type PanelId = 'pessoa' | 'posts' | 'mes' | 'mesa' | 'moodboard' | 'clientes' | 'demandas' | 'calendario' | 'financeiro' | 'video' | 'agente' | 'equipe' | 'atividade' | 'arquivo' | 'cerebro' | null;
+export type PanelId = 'pessoa' | 'posts' | 'mes' | 'conferencia' | 'mesa' | 'moodboard' | 'clientes' | 'demandas' | 'calendario' | 'financeiro' | 'video' | 'agente' | 'equipe' | 'atividade' | 'arquivo' | 'cerebro' | null;
 
 export interface Tab { id: string; panel: PanelId; arg: string | null }
 export const MAX_TABS = 12;

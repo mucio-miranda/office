@@ -1,6 +1,7 @@
 import { codexExecutable } from '../agents/codex.ts';
 import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
+import { registerConferencia } from './conferencia.ts';
 import { applyTakes } from '../motion/takes.ts';
 import { ensureGrading } from '../motion/hyperframes.ts';
 import { registerMotion } from './motion.ts';
@@ -999,6 +1000,7 @@ export async function api(app: FastifyInstance) {
         if (skillsState(office).remote) { try { pushSkills(office); } catch { /* fica para "Enviar agora" */ } }
       } catch { /* sem histórico git: o arquivo já mudou */ }
     };
+    registerConferencia(r, { commitSquads });
     const squadBody = z.object({ nome: z.string().trim().min(2).max(60), socialMedia: z.string().trim().max(60).nullable().optional(), designProducao: z.string().trim().max(60).nullable().optional() });
     // squads: criar, mudar nome e pessoas, remover (o squads.json é o mesmo que as skills leem)
     r.post('/api/offices/:officeId/squads', async (req, reply) => {

@@ -1905,3 +1905,58 @@ body { cursor: var(--cur-arrow), default; }
   padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--running); color: #fff;
   font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .new-msgs:hover { filter: brightness(1.1); }
+
+/* Conferência de feed */
+.conf { display: flex; flex-direction: column; gap: 10px; }
+.conf-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conf-top h3 { margin: 0 8px 0 0; display: flex; align-items: center; gap: 6px; }
+.conf-top .grow, .conf-actions .grow { flex: 1; }
+.conf-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); }
+.conf-sub { margin: 0; }
+.conf-error { display: flex; gap: 6px; align-items: center; color: var(--error); font-size: 13px; padding: 8px 10px; border: 1px solid var(--error); border-radius: var(--radius); }
+.conf-bad { color: var(--error); font-weight: 600; }
+.conf-sum { width: 100%; border-collapse: collapse; font-size: 13px; }
+.conf-sum th, .conf-sum td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.conf-sum th { font-weight: 500; color: var(--muted-foreground); font-size: 12px; }
+.conf-sum tbody tr { cursor: pointer; }
+.conf-sum tbody tr:hover { background: var(--accent); }
+.conf-sum tfoot td { border-bottom: 0; padding-top: 10px; }
+.conf-legend { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.conf-legend .lg { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.conf-grid-wrap { overflow: auto; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); max-height: 70vh; }
+.conf-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
+.conf-grid th { position: sticky; top: 0; z-index: 2; background: var(--background); padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; min-width: 150px; }
+.conf-grid td { border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); padding: 3px; vertical-align: top; }
+.conf-grid .conf-day { position: sticky; left: 0; z-index: 1; background: var(--background); white-space: nowrap; min-width: 92px; border-left: 0; padding: 4px 8px; }
+.conf-grid thead .conf-day { z-index: 3; }
+.conf-weekend td { background: var(--muted-2); height: 10px; font-size: 11px; color: var(--muted-foreground); }
+.conf-today .conf-day { font-weight: 700; box-shadow: inset 3px 0 0 var(--running); }
+.conf-holiday { color: var(--review); font-size: 11px; }
+.conf-cell { min-width: 150px; max-width: 220px; }
+.conf-item { display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 6px; margin-bottom: 2px; border: 1px solid transparent; }
+.conf-item img, .conf-noimg { width: 28px; height: 35px; object-fit: cover; border-radius: 3px; flex: none; background: var(--muted); }
+.conf-letter { font-weight: 700; font-size: 11px; width: 14px; text-align: center; flex: none; }
+.conf-theme { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-publicado { background: color-mix(in srgb, var(--done) 14%, transparent); border-color: color-mix(in srgb, var(--done) 35%, transparent); }
+.st-sugerido { background: color-mix(in srgb, var(--waiting) 14%, transparent); border-color: color-mix(in srgb, var(--waiting) 40%, transparent); border-style: dashed; cursor: grab; }
+td.st-vazio, .lg.st-vazio { background: color-mix(in srgb, var(--error) 13%, transparent); }
+td.st-perdido, .lg.st-perdido { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--error) 10%, transparent) 6px 9px); }
+td.conf-unknown { background: var(--muted-2); }
+.conf-empty { color: var(--error); font-size: 11px; font-weight: 600; padding: 4px; display: block; }
+.conf-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px; overflow: auto; }
+.conf-dialog { background: var(--background); border-radius: calc(var(--radius) + 4px); box-shadow: var(--shadow); padding: 16px 18px; width: 100%; max-width: 760px; }
+.conf-dialog h4 { margin: 0; }
+.conf-dialog h5 { margin: 14px 0 6px; font-size: 13px; }
+.conf-detail { max-width: 980px; }
+.conf-actions { gap: 8px; flex-wrap: wrap; margin: 10px 0; align-items: center; }
+.conf-pre { background: var(--muted); padding: 8px 10px; border-radius: var(--radius); font-size: 11px; max-height: 40vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); }
+.conf-alerts { margin: 0; padding-left: 18px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+.conf-alerts .sev-alta { color: var(--error); }
+.conf-alerts .sev-baixa { color: var(--muted-foreground); }
+.conf-pieces { display: flex; flex-direction: column; gap: 6px; }
+.conf-piece { display: flex; gap: 10px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); }
+.conf-piece img { width: 56px; height: 70px; object-fit: cover; border-radius: 4px; background: var(--muted); flex: none; }
+.conf-piece-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ps-estoque { border-color: color-mix(in srgb, var(--waiting) 50%, transparent); }
+.ps-publicado { opacity: .8; }
+.conf-path { font-family: var(--mono); font-size: 11px; word-break: break-all; color: var(--running); }

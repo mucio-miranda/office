@@ -1,0 +1,236 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseFeedName } from './names.ts';
+import { type DriveFile, type FeedPost, type FeedSnapshot, clientReport, groupFiles, hamming, squadReport, themeDateConflict, whatsappText } from './core.ts';
+import { addDays, easter, holidayOf, workdays, workdaysSince } from './workdays.ts';
+import { altDate, brDay, cleanHandle, shortcodeDate, toFeedPost } from './instagram.ts';
+
+const ctx = { year: 2026, month: 12 };
+const pick = (f: string) => { const p = parseFeedName(f, ctx); return p && [p.number, p.date, p.format, p.slide, p.variant, p.cover, p.posted, p.theme]; };
+
+// ---------- parser de nomes ----------
+
+test('nomes: padrão de 12/12/2026 (ordem primeiro, sem data) e postado', () => {
+  assert.deepEqual(pick('03 - 02 Carrossel – Férias.png'), [3, null, 'carrossel', '2', null, false, false, 'Férias']);
+  assert.deepEqual(pick('04 Estático – Influenciador.png'), [4, null, 'estatico', null, null, false, false, 'Influenciador']);
+  assert.deepEqual(pick('05_postado - 01 Carrossel – Tema bom.png'), [5, null, 'carrossel', '1', null, false, true, 'Tema bom']);
+  assert.deepEqual(pick('02 Reels – Porto Resort - Lista 2027 – capa.png'), [2, null, 'reels', null, null, true, false, 'Porto Resort – Lista 2027']);
+  assert.deepEqual(pick('02 Reels – Porto Resort - Lista 2027.mp4'), [2, null, 'reels', null, null, false, false, 'Porto Resort – Lista 2027']);
+});
+
+test('nomes antigos com data, todos os jeitos que existem no Drive', () => {
+  assert.deepEqual(pick('2026-12-15 Carrossel – Tema – 01.png'), [null, '2026-12-15', 'carrossel', '1', null, false, false, 'Tema']);
+  assert.deepEqual(pick('01 - 02 - 2026-12-12 Carrossel – Porto Resort 3 vem aí.jpg'), [1, '2026-12-12', 'carrossel', '2', null, false, false, 'Porto Resort 3 vem aí']);
+  assert.deepEqual(pick('01 - 05 2026-12-04 Carrossel – FIXADO 1 · Prazer, Adriano v2.png'), [1, '2026-12-04', 'carrossel', '5', 'v2', false, false, 'FIXADO 1 · Prazer, Adriano']);
+  assert.deepEqual(pick('10 – 2026-12-06 Carrossel – Por que fazer um planejamento – 03.png'), [10, '2026-12-06', 'carrossel', '3', null, false, false, 'Por que fazer um planejamento']);
+  assert.deepEqual(pick('12 2026-12-14 Estático – Bolo branco cortado – com assinatura.png'), [12, '2026-12-14', 'estatico', null, 'com assinatura', false, false, 'Bolo branco cortado']);
+  assert.deepEqual(pick('04 2026-11-27 Carrossel – Bolo de morango cortado – 01 – sem logo.jpg'), [4, '2026-11-27', 'carrossel', '1', 'sem logo', false, false, 'Bolo de morango cortado']);
+  assert.deepEqual(pick('07 2026-12-02 Carrossel – Bastidor – opção DSC01679 – com assinatura.png'), [7, '2026-12-02', 'carrossel', 'opção DSC01679', 'com assinatura', false, false, 'Bastidor']);
+  assert.deepEqual(pick('07 2026-12-17 Estático – Duas advogadas – Versão 1 cinza.png'), [7, '2026-12-17', 'estatico', null, 'Versão 1 cinza', false, false, 'Duas advogadas']);
+  assert.deepEqual(pick('16 2026-12-23 Stop motion – Feliz Natal, bolo branco cortado.mp4'), [16, '2026-12-23', 'stopmotion', null, null, false, false, 'Feliz Natal, bolo branco cortado']);
+  assert.deepEqual(pick('NN_postado sem nada.png'), null);
+});
+
+test('nomes de vídeo e carrossel sem número', () => {
+  assert.deepEqual(pick('Reels – 01-12 DEZEMBRO CHEGOU - CAPA.jpg'), [null, '2026-12-01', 'reels', null, null, true, false, 'DEZEMBRO CHEGOU']);
+  assert.deepEqual(pick('Reels – 01-12 DEZEMBRO CHEGOU - FINAL.mp4'), [null, '2026-12-01', 'reels', null, null, false, false, 'DEZEMBRO CHEGOU']);
+  assert.deepEqual(pick('Reels 01 – capa – Você vai continuar pagando aluguel.png'), [1, null, 'reels', null, null, true, false, 'Você vai continuar pagando aluguel']);
+  assert.deepEqual(pick('Reels 01 – Você vai continuar pagando aluguel.mp4'), [1, null, 'reels', null, null, false, false, 'Você vai continuar pagando aluguel']);
+  assert.deepEqual(pick('2026-12-10 Reels – Qual voce escolhe.mp4'), [null, '2026-12-10', 'reels', null, null, false, false, 'Qual voce escolhe']);
+  assert.deepEqual(pick('09.12 - PORTO RESORT - VOCE SABIA - FERNANDA.mp4'), [null, '2026-12-09', 'reels', null, null, false, false, 'PORTO RESORT – VOCE SABIA – FERNANDA']);
+  assert.deepEqual(pick('Carrossel – Cardápio de Natal 03 guirlanda natalina.png'), [null, null, 'carrossel', '3', null, false, false, 'Cardápio de Natal']);
+  assert.equal(parseFeedName('Story 05 – Sai uma fatia.png', ctx)?.format, 'story');
+  // DD-MM de janeiro numa pasta de dezembro é do ano seguinte
+  assert.equal(parseFeedName('Reels – 05-01 ANO NOVO - FINAL.mp4', ctx)?.date, '2027-01-05');
+});
+
+// ---------- agrupamento ----------
+
+const f = (p: string, kind: DriveFile['kind'] = 'raiz', month = '2026-12'): DriveFile => ({ path: `X/${p}`, month, kind });
+
+test('carrossel: lâminas e versões viram um post; capa e vídeo do reels também; lâmina faltando aparece', () => {
+  const pieces = groupFiles([
+    f('04 2026-11-27 Carrossel – Bolo de morango – 01 – com assinatura.png'), f('04 2026-11-27 Carrossel – Bolo de morango – 01 – sem logo.jpg'),
+    f('04 2026-11-27 Carrossel – Bolo de morango – 03 – com assinatura.png'), f('04 2026-11-27 Carrossel – Bolo de morango – 05 – sem logo.jpg'),
+    f('Reels – 03-12 QUAL IPHONE - CAPA.jpg'), f('Reels – 03-12 QUAL IPHONE - FINAL.mp4'),
+    f('04 - 01 - 2026-12-19 Carrossel – Porto Resort 3 premium.jpg'),
+    f('Carrossel – Cardápio de Natal 01 capa.png'), f('Carrossel – Cardápio de Natal 02 guirlanda.png'),
+    f('MOSAICO – 18-11 a 18-12.jpg'), f('LEGENDAS – Dezembro.pdf'), f('Story 01 – Recheio.png'),
+  ]);
+  assert.equal(pieces.length, 4);
+  const bolo = pieces.find((p) => p.theme === 'Bolo de morango')!;
+  assert.equal(bolo.files.length, 4);
+  assert.deepEqual(bolo.missing, [2, 4]);
+  assert.deepEqual(bolo.probe.map((x) => path.basename(x)), ['04 2026-11-27 Carrossel – Bolo de morango – 01 – com assinatura.png', '04 2026-11-27 Carrossel – Bolo de morango – 01 – sem logo.jpg']);
+  const reel = pieces.find((p) => p.theme === 'QUAL IPHONE')!;
+  assert.equal(reel.format, 'reels');
+  assert.equal(reel.files.length, 2);
+  assert.match(reel.probe[0], /CAPA\.jpg$/);
+  assert.equal(pieces.find((p) => p.theme === 'Porto Resort 3 premium')!.slides, 1);
+  assert.deepEqual(pieces.find((p) => p.theme === 'Porto Resort 3 premium')!.missing, [2]);
+  assert.deepEqual(pieces.find((p) => p.theme === 'Cardápio de Natal')!.missing, []);
+});
+
+// ---------- dias úteis ----------
+
+test('dias úteis: segunda a sexta, feriado conta mas fica marcado', () => {
+  assert.equal(easter(2026), '2026-04-05');
+  assert.equal(holidayOf('2026-02-16'), 'Carnaval');
+  assert.equal(holidayOf('2026-06-04'), 'Corpus Christi');
+  assert.equal(holidayOf('2026-12-25'), 'Natal');
+  assert.equal(holidayOf('2026-12-24'), null);
+  const d = workdays('2026-12-14', '2027-01-08');
+  assert.equal(d.length, 20);
+  assert.ok(d.includes('2026-12-25') && d.includes('2027-01-01'));
+  assert.ok(!d.includes('2026-12-19') && !d.includes('2027-01-02'));
+  assert.equal(workdaysSince('2026-12-04', '2026-12-14'), 6);
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+});
+
+// ---------- Instagram ----------
+
+test('instagram: data do alt (inglês e português), data aproximada pelo código, tipo e fixado pelos ícones', () => {
+  assert.equal(altDate('Photo by Elaine on December 11, 2026. May be an image of text'), '2026-12-11');
+  assert.equal(altDate('Foto de Elaine em 3 de dezembro de 2026.'), '2026-12-03');
+  // código montado a partir de um id com data conhecida
+  const ms = Date.UTC(2026, 11, 9, 15, 0);
+  let id = (BigInt(ms) - 1314220021721n) << 23n, code = '';
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  while (id) { code = A[Number(id % 64n)] + code; id /= 64n; }
+  assert.equal(shortcodeDate(code), brDay(ms));
+  assert.equal(brDay(Date.UTC(2026, 11, 10, 2, 0)), '2026-12-09'); // 23h em Brasília ainda é dia 9
+  const reel = toFeedPost({ href: `/elaine/reel/${code}/`, alt: '', src: 'x', labels: ['Clipe'] })!;
+  assert.equal(reel.format, 'reels');
+  assert.equal(reel.approx, true);
+  const pin = toFeedPost({ href: '/p/ABCdef123/', alt: 'Photo by X on December 4, 2026.', src: 'x', labels: ['Pinned post icon', 'Carousel'] })!;
+  assert.deepEqual([pin.format, pin.pinned, pin.date, pin.approx], ['carrossel', true, '2026-12-04', false]);
+  assert.equal(cleanHandle('@_webtechh.'), '_webtechh');
+  assert.equal(cleanHandle('https://www.instagram.com/catundana/'), 'catundana');
+  assert.equal(cleanHandle('não é arroba'), null);
+});
+
+test('tema × data: "Feliz Ano Novo" em 18/12 não combina', () => {
+  assert.equal(themeDateConflict('Feliz Ano Novo', '2026-12-18'), 'Ano Novo');
+  assert.equal(themeDateConflict('Mensagem de Ano Novo', '2026-12-31'), null);
+  assert.equal(themeDateConflict('Feliz Natal, bolo branco', '2026-12-23'), null);
+  assert.equal(hamming('ffff000000000000', 'fffe000000000001'), 2);
+});
+
+// ---------- cruzamento Drive × feed: caso real de 14/12/2026, squad Giovana & Múcio ----------
+// Os arquivos são os nomes reais das pastas de dezembro (e janeiro da Dra. Daniella) em 14/12/2026. O feed é uma
+// reconstrução: a impressão de cada post é a da peça que foi ao ar (o teste não depende de imagem nem de rede).
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const drive: Record<string, { files: DriveFile[] }> = JSON.parse(readFileSync(path.join(here, 'fixtures', 'drive-2026-12-14.json'), 'utf8'));
+const fake = (theme: string) => createHash('sha1').update(theme).digest('hex').slice(0, 16);
+/** Posts do feed: [tema da peça (ou null = fora do Drive), dia, formato, fixado]. */
+const FEED: Record<string, [string | null, string, FeedPost['format'], boolean?][]> = {
+  'Bolo de Mãe': [
+    ['Colherada no bolo de morango', '2026-11-23', 'estatico'], ['Calda no pudim', '2026-11-26', 'reels'], ['Fatia do bolo branco com chocolate', '2026-11-30', 'estatico'],
+    ['Bolo branco', '2026-12-01', 'reels'], ['Bastidor', '2026-12-02', 'carrossel'], ['Bolo de ganache', '2026-12-04', 'carrossel'],
+    ['Vitrine de Natal', '2026-12-07', 'estatico'], ['Pudim', '2026-12-09', 'carrossel'], ['Fatia do bolo de morango com as camadas à mostra', '2026-12-11', 'estatico'],
+    // Reels que foi ao ar antes da data do arquivo (POSTADO dizia 15/12)
+    ['So garfadas', '2026-12-12', 'reels'],
+  ],
+  'Web Tech': [
+    ['DEZEMBRO CHEGOU', '2026-12-01', 'reels'], ['QUAL IPHONE COMBINA COM VOCÊ', '2026-12-03', 'reels'], ['SE EU TIVESSE 3 MIL', '2026-12-04', 'reels'],
+    ['Algumas conquistas cabem na palma da mão', '2026-12-05', 'estatico'], ['ASMR UNBOXING', '2026-12-09', 'reels'],
+    [null, '2026-12-11', 'reels'], ['Seu iPhone novo com garantia de 6 meses', '2026-12-12', 'estatico'], ['SEU 13 PODE VIRAR UM IPHONE', '2026-12-14', 'reels'],
+  ],
+  'Dra. Daniella': [
+    ['Carência e tempo de contribuição', '2026-12-01', 'carrossel'], ['Quem tem direito ao BPC', '2026-12-03', 'carrossel'], ['Quem é a Daniella', '2026-12-05', 'carrossel'],
+    ['Aposentadoria o que muda em 2027', '2026-12-08', 'carrossel'], ['Perícia do INSS os documentos', '2026-12-10', 'carrossel'], ['4 coisas que você resolve no Meu INSS', '2026-12-11', 'carrossel'],
+  ],
+  'Dra. Ana Catunda': [
+    ['Dia da Advogada Criminalista', '2026-12-02', 'estatico'], ['Apagar o nome de uma mulher', '2026-12-07', 'carrossel'], ['Ser acusado não é ser culpado', '2026-12-09', 'estatico'],
+    ['Fui acusado, posso responder em liberdade', '2026-12-14', 'carrossel'],
+  ],
+  Adriano: [
+    ['FIXADO 1 · Prazer, Adriano. Eu te dou direção até a chave', '2026-12-04', 'carrossel', true], ['FIXADO 2 · Do primeiro contato à chave na mão', '2026-12-04', 'carrossel', true],
+    ['FIXADO 3 · As 5 perguntas que todo mundo me faz', '2026-12-04', 'carrossel', true], ['Por onde começar a comprar o seu primeiro apartamento', '2026-12-07', 'carrossel'],
+    ['Comigo você compra sabendo de tudo', '2026-12-09', 'estatico'], ['Você vai continuar pagando aluguel em 2027', '2026-12-11', 'reels'],
+  ],
+  'Elaine Lima': [
+    ['Por que escolhi o Direito Criminal', '2026-12-02', 'estatico'], ['Medidas cautelares', '2026-12-04', 'carrossel'], ['Aposentadoria em 2027', '2026-12-07', 'carrossel'],
+    ['Sem promessa de resultado', '2026-12-09', 'estatico'], ['Bebeu e dirigiu', '2026-12-11', 'carrossel'], ['13º salário 2ª parcela', '2026-12-14', 'carrossel'],
+  ],
+  'Fernanda Miranda': [[null, '2026-12-09', 'reels']],
+};
+
+function snapshot(name: string): FeedSnapshot {
+  const posts: FeedPost[] = FEED[name].map(([theme, date, format, pinned], i) => ({
+    code: `C${name.length}x${i}`, url: '', format, date, approx: format === 'reels', pinned: !!pinned, thumb: null, alt: '', hash: theme ? fake(theme) : 'f0f0f0f0f0f0f0f0',
+  }));
+  return { handle: name, readAt: '2026-12-14T12:00:00Z', posts, oldest: '2026-11-23', error: null };
+}
+function report(name: string) {
+  const files = drive[name].files;
+  const pieces = groupFiles(files);
+  const hashes: Record<string, string> = {};
+  for (const p of pieces) for (const file of p.probe) hashes[file] = fake(p.theme);
+  return clientReport({ id: name, name, handle: name, files, scanAlerts: [], feed: snapshot(name), hashes }, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
+}
+const kinds = (r: ReturnType<typeof report>, k: string) => r.alerts.filter((a) => a.kind === k).map((a) => a.text);
+const state = (r: ReturnType<typeof report>, theme: string) => r.pieces.filter((p) => p.piece.theme === theme).map((p) => p.state);
+
+test('14/12/2026 · Bolo de Mãe: Reels em POSTADO que nunca saiu é estoque; o que saiu antes da data do arquivo conta como publicado', () => {
+  const r = report('Bolo de Mãe');
+  assert.deepEqual(state(r, 'So garfadas'), ['publicado']);
+  assert.deepEqual(state(r, 'Bolo de morango'), ['estoque']);
+  assert.ok(kinds(r, 'postado-sem-feed').some((t) => t.includes('Bolo de morango')));
+  assert.deepEqual(state(r, 'Qual voce escolhe'), ['estoque']);
+  assert.deepEqual(state(r, 'Bolo branco cortado com a fatia de chocolate na frente'), ['estoque']);
+  assert.deepEqual(state(r, 'Cardápio de Natal'), ['estoque']);
+  // o que está no feed ocupa o dia em que saiu, não o da pasta
+  assert.ok(r.cells['2026-12-12'].some((c) => c.theme === 'So garfadas'));
+  assert.ok(!r.cells['2026-12-15']?.some((c) => c.state === 'publicado'));
+  assert.equal(r.summary.postedTotal, 7);
+});
+
+test('14/12/2026 · Web Tech: Reels feito fora da agência aparece como "no feed e não está no Drive"', () => {
+  const r = report('Web Tech');
+  assert.equal(kinds(r, 'feed-fora-do-drive').length, 1);
+  assert.deepEqual(r.summary.postedInMonth, { E: 2, C: 0, R: 6 });
+  assert.equal(r.summary.stockTotal, 7);
+});
+
+test('14/12/2026 · Daniella e Ana Catunda: POSTADO/Agendado que não está no feed vira estoque com alerta', () => {
+  const d = report('Dra. Daniella');
+  assert.deepEqual(state(d, 'Benefício negado Você pode recorrer'), ['estoque']);
+  assert.ok(kinds(d, 'postado-sem-feed').some((t) => t.includes('Benefício negado')));
+  // a peça com data antiga no nome (06/12) que não saiu é só estoque: a data não conta
+  assert.deepEqual(state(d, 'Por que fazer um planejamento previdenciário'), ['estoque']);
+  assert.equal(d.summary.stockTotal, 7);
+  const a = report('Dra. Ana Catunda');
+  assert.equal(kinds(a, 'postado-sem-feed').length, 6);
+  assert.deepEqual(state(a, 'Habeas corpus'), ['estoque']);
+});
+
+test('14/12/2026 · Adriano, Elaine e Fernanda: fixados, tema fora de época, carrossel incompleto, sem post', () => {
+  const ad = report('Adriano');
+  assert.equal(ad.pieces.filter((p) => p.state === 'publicado').length, 6);
+  const el = report('Elaine Lima');
+  assert.equal(el.summary.stockTotal, 5);
+  assert.ok(kinds(el, 'tema-data').some((t) => t.includes('Feliz Ano Novo')));
+  const fe = report('Fernanda Miranda');
+  assert.ok(kinds(fe, 'carrossel-incompleto').some((t) => t.includes('Porto Resort 3 premium') && t.includes('só tem o card 01')));
+  assert.equal(fe.summary.daysSinceLast, 3);
+  assert.equal(kinds(fe, 'sem-post').length, 0);
+  assert.equal(fe.summary.stockTotal, 7);
+});
+
+test('14/12/2026 · squad: dias vazios até 08/01, total que falta e texto para WhatsApp', () => {
+  const names = Object.keys(FEED);
+  const reps = names.map(report);
+  // 20 dias úteis de 14/12 a 08/01; o estoque de cada cliente ocupa os primeiros
+  for (const r of reps) assert.equal(r.summary.emptyDays.length, Math.max(0, 20 - (r.cells['2026-12-14']?.some((c) => c.state === 'publicado') ? 1 : 0) - r.summary.stockTotal), r.name);
+  const sq = squadReport(reps, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
+  assert.equal(sq.missing, reps.reduce((n, r) => n + r.summary.emptyDays.length, 0));
+  const text = whatsappText('Giovana & Múcio', sq);
+  assert.match(text, /\*Conferência de feed · Giovana & Múcio\*/);
+  assert.match(text, new RegExp(`Faltam ${sq.missing} posts para fechar a meta de 08/01`));
+});
