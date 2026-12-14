@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, CalendarRange, Check, ClipboardCopy, ExternalLink, FolderOpen, Instagram, ListTodo, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Check, ClipboardCopy, ExternalLink, FolderOpen, Instagram, ListTodo, RefreshCw, X } from 'lucide-react';
 import { canWork } from '@office/shared';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
@@ -50,7 +50,7 @@ export function ConferenciaPanel() {
   const can = !!office && canWork(office.role);
   const today = todayStr();
   const [squad, setSquad] = usePersisted<string>('office.conf.squad', '');
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
+  const from = `${today.slice(0, 7)}-01`;
   const [to, setTo] = useState(lastDay(today.slice(0, 7)));
   const [untilDay, setUntilDay] = usePersisted<string>('office.conf.dia', '10');
   const [data, setData] = useState<Report | null>(null);
@@ -61,6 +61,7 @@ export function ConferenciaPanel() {
   const [plan, setPlan] = useState<(Plan & { client: string }) | null>(null);
   const [drag, setDrag] = useState<{ client: string; pieceKey: string } | null>(null);
   const [fit, setFit] = useState<{ client: ClientRep; piece: Piece; day: string; n: number } | null>(null);
+  const [tab, setTab] = usePersisted<string>('office.conf.aba', 'clientes');
 
   const load = async () => {
     if (!office) return;
@@ -69,7 +70,7 @@ export function ConferenciaPanel() {
     catch (e) { setErr((e as Error).message); }
     setLoading(false);
   };
-  useEffect(() => { load(); }, [office?.id, squad, from, to]);
+  useEffect(() => { load(); }, [office?.id, squad, to]);
 
   const readFeed = async (clients: ClientRep[]) => {
     if (!office) return;
@@ -129,93 +130,163 @@ export function ConferenciaPanel() {
     } catch (e) { notify((e as Error).message); }
   };
 
-  const copyWhats = async () => { if (!data) return; await navigator.clipboard.writeText(data.whatsapp); notify('Resumo copiado no formato do WhatsApp.'); };
+  const copyWhats = async () => { if (!data) return; await navigator.clipboard.writeText(data.whatsapp); notify('Resumo copiado. Cole no grupo do squad.'); };
 
   const days = data?.days.filter((d) => d.workday || data.clients.some((c) => c.cells[d.date]?.length)) ?? [];
   const current = data?.clients.find((c) => c.id === detail) ?? null;
+  const withHandle = data?.clients.filter((c) => c.handle) ?? [];
+  const read = data?.clients.filter((c) => c.feedReadAt) ?? [];
+  const noneRead = !!data && read.length === 0;
+  const allAlerts = data?.clients.flatMap((c) => c.alerts.map((a) => ({ ...a, client: c }))) ?? [];
+  const highAlerts = allAlerts.filter((a) => a.severity === 'alta').length;
+  const oldestRead = read.map((c) => c.feedReadAt!).sort()[0] ?? null;
+  const nextDayTo = `${nextYm(today.slice(0, 7))}-${String(Math.min(28, Math.max(1, Number(untilDay) || 10))).padStart(2, '0')}`;
+  const metaKind = to === lastDay(today.slice(0, 7)) ? 'fim' : to === nextDayTo ? 'dia' : 'outra';
+  const rows = useMemo(() => [...(data?.clients ?? [])].sort((a, b) => Number(!!b.feedReadAt) - Number(!!a.feedReadAt) || b.summary.emptyDays.length - a.summary.emptyDays.length), [data]);
 
   return (
     <div className="conf">
-      <div className="conf-top">
-        <h3><CalendarRange size={18} /> Conferência de feed</h3>
-        <select value={data?.squad.id ?? squad} onChange={(e) => setSquad(e.target.value)} aria-label="Squad">
-          {(data?.squads ?? []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
-        </select>
-        <label className="conf-field">de <input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
-        <label className="conf-field">até <input type="date" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
-        <button className="small" onClick={() => setTo(lastDay(today.slice(0, 7)))}>Até o fim do mês</button>
-        <span className="conf-field">
-          <button className="small" onClick={() => setTo(`${nextYm(today.slice(0, 7))}-${String(Math.min(28, Math.max(1, Number(untilDay) || 10))).padStart(2, '0')}`)}>Até dia</button>
-          <input type="number" min={1} max={28} value={untilDay} onChange={(e) => setUntilDay(e.target.value)} style={{ width: 52 }} aria-label="Dia do mês seguinte" /> do mês seguinte
-        </span>
-        <div className="grow" />
-        <button className="small" disabled={loading} onClick={load}><RefreshCw size={13} /> Ler o Drive</button>
-        {can && data && <button className="small" disabled={!!reading} onClick={() => readFeed(data.clients)}><Instagram size={13} /> {reading ? `Lendo ${reading}…` : 'Ler feed de todos'}</button>}
-        {data && <button className="small" onClick={copyWhats}><ClipboardCopy size={13} /> Copiar para WhatsApp</button>}
-      </div>
-      {err && <div className="conf-error"><AlertTriangle size={14} /> {err}</div>}
-      {!data && !err && <p className="muted">{loading ? 'Lendo o Drive…' : ''}</p>}
+      <header className="conf-head">
+        <div className="conf-title">
+          <h3>Conferência de feed</h3>
+          <p className="muted small">O que já saiu no Instagram, o que está pronto no Drive e quantos dias úteis faltam cobrir. Só conta o conteúdo: a arte aparece ou não no perfil.</p>
+        </div>
+        <div className="conf-controls">
+          <label className="conf-ctl">
+            <span>Squad</span>
+            <select value={data?.squad.id ?? squad} onChange={(e) => setSquad(e.target.value)}>
+              {(data?.squads ?? []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            </select>
+          </label>
+          <div className="conf-ctl">
+            <span>Meta: cobrir até</span>
+            <div className="conf-seg" role="group" aria-label="Meta">
+              <button className={metaKind === 'fim' ? 'on' : ''} onClick={() => setTo(lastDay(today.slice(0, 7)))}>{br(lastDay(today.slice(0, 7)))} <small>fim do mês</small></button>
+              <button className={metaKind === 'dia' ? 'on' : ''} onClick={() => setTo(nextDayTo)}>
+                dia <input type="number" min={1} max={28} value={untilDay} onClick={(e) => e.stopPropagation()} onChange={(e) => { setUntilDay(e.target.value); const n = Math.min(28, Math.max(1, Number(e.target.value) || 10)); setTo(`${nextYm(today.slice(0, 7))}-${String(n).padStart(2, '0')}`); }} aria-label="Dia do mês seguinte" /> <small>do mês seguinte</small>
+              </button>
+              <label className={`conf-seg-date ${metaKind === 'outra' ? 'on' : ''}`}>outra <input type="date" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} aria-label="Outra data" /></label>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {err && <div className="conf-error" role="alert"><AlertTriangle size={14} /> {err} <button className="small" onClick={load}>Tentar de novo</button></div>}
+      {!data && !err && <div className="conf-skeleton" aria-busy="true"><div /><div /><div /></div>}
+
       {data && <>
-        <p className="muted small conf-sub">
-          Hoje {br(data.today)} · meta {br(data.period.to)} · Drive lido em {(data.ms / 1000).toFixed(1)} s · o feed é lido pelo Chrome deste computador ({data.machine}), só a página pública do perfil.
-          Só o conteúdo decide: a peça do Drive aparece ou não no feed. Data do nome e pasta POSTADO não contam.
-        </p>
+        <section className="conf-answer">
+          <div>
+            {noneRead
+              ? <h2>Leia o Instagram para saber o que falta até {br(data.period.to)}</h2>
+              : <h2>{data.missing ? <>Faltam <b className="conf-num-bad">{data.missing} post{data.missing === 1 ? '' : 's'}</b> para cobrir até {br(data.period.to)}</> : <>Tudo coberto até {br(data.period.to)}</>}</h2>}
+            <p className="muted small">
+              {data.clients.length} clientes · hoje {br(data.today)} · {noneRead ? 'feed ainda não lido' : `feed lido ${ago(oldestRead)} em ${read.length} de ${data.clients.length}`}
+              {withHandle.length < data.clients.length && <> · {data.clients.length - withHandle.length} sem @ do Instagram</>}
+            </p>
+          </div>
+          <div className="conf-answer-actions">
+            {can && <button className="primary" disabled={!!reading || !withHandle.length} onClick={() => readFeed(withHandle)}>
+              {reading ? <><RefreshCw size={14} className="spin" /> Lendo {reading}…</> : <><Instagram size={14} /> {noneRead ? 'Ler o Instagram' : 'Ler o Instagram de novo'}</>}
+            </button>}
+            <button disabled={noneRead} onClick={copyWhats} title={noneRead ? 'Leia o Instagram antes' : 'Copia o resumo no formato do grupo do squad'}><ClipboardCopy size={14} /> Copiar resumo</button>
+            <button className="icon" disabled={loading} onClick={load} title="Ler as pastas do Drive de novo" aria-label="Ler o Drive de novo"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
+          </div>
+        </section>
 
-        <table className="conf-sum">
-          <thead><tr><th>Cliente</th><th>No ar no mês</th><th>Estoque pronto</th><th>Dias vazios até {br(data.period.to)}</th><th>Último post</th><th>Feed lido</th><th>Alertas</th></tr></thead>
-          <tbody>
-            {data.clients.map((c) => (
-              <tr key={c.id} onClick={() => setDetail(c.id)}>
-                <td><b>{c.name}</b>{c.handle && <span className="muted small"> @{c.handle}</span>}</td>
-                <td>{c.feedReadAt ? `${c.summary.postedTotal} (${fmtCount(c.summary.postedInMonth)})` : '—'}</td>
-                <td>{c.feedReadAt ? `${c.summary.stockTotal} (${fmtCount(c.summary.stock)})` : <span className="muted">leia o feed</span>}</td>
-                <td className={c.summary.emptyDays.length ? 'conf-bad' : ''}>{c.feedReadAt ? c.summary.emptyDays.length : '?'}</td>
-                <td>{c.summary.lastPost ? `${br(c.summary.lastPost)} (${c.summary.daysSinceLast} d. úteis)` : '—'}</td>
-                <td className={c.feedError ? 'conf-bad' : 'muted'}>{c.handle ? ago(c.feedReadAt) : 'sem @'}</td>
-                <td>{c.alerts.filter((a) => a.severity === 'alta').length ? <span className="conf-bad">{c.alerts.filter((a) => a.severity === 'alta').length} ⚠</span> : null} <span className="muted">{c.alerts.length}</span></td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot><tr><td colSpan={7}><b>Faltam {data.missing} post{data.missing === 1 ? '' : 's'} para fechar a meta de {br(data.period.to)}</b>{data.clients.some((c) => !c.feedReadAt) && <span className="muted"> (sem contar quem ainda não teve o feed lido)</span>}</td></tr></tfoot>
-        </table>
+        {noneRead ? (
+          <section className="conf-onboard">
+            <ol>
+              <li><b>Ler o Instagram.</b> O Chrome deste computador ({data.machine}) abre o perfil público de cada cliente, um por vez, e volta sozinho. Leva uns 15 s por cliente.</li>
+              <li><b>Se o Instagram pedir login</b>, entre uma vez com a conta da agência na janela que abriu e clique de novo em "Ler o Instagram".</li>
+              <li><b>Pronto:</b> aqui aparecem os dias vazios de cada cliente, o estoque e os alertas.</li>
+            </ol>
+            {withHandle.length < data.clients.length && <p className="small">Sem @ cadastrado: {data.clients.filter((c) => !c.handle).map((c) => <button key={c.id} className="link" onClick={() => setDetail(c.id)}>{c.name}</button>)}. Clique para preencher.</p>}
+          </section>
+        ) : <>
+          <nav className="conf-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'clientes'} className={tab === 'clientes' ? 'on' : ''} onClick={() => setTab('clientes')}>Clientes</button>
+            <button role="tab" aria-selected={tab === 'calendario'} className={tab === 'calendario' ? 'on' : ''} onClick={() => setTab('calendario')}>Calendário</button>
+            <button role="tab" aria-selected={tab === 'alertas'} className={tab === 'alertas' ? 'on' : ''} onClick={() => setTab('alertas')}>Alertas <span className={`conf-count ${highAlerts ? 'bad' : ''}`}>{allAlerts.length}</span></button>
+          </nav>
 
-        <div className="conf-legend small">
-          <span className="lg st-publicado">no feed</span><span className="lg st-sugerido">estoque encaixado *</span><span className="lg st-vazio">vazio</span><span className="lg st-perdido">passou sem post</span>
-          <span className="muted">Arraste uma peça do estoque para um dia vazio para encaixar (renomeia com o NN da ordem, com prévia).</span>
-        </div>
+          {tab === 'clientes' && (
+            <table className="conf-sum">
+              <thead><tr><th>Cliente</th><th className="num">Dias vazios</th><th className="num">Estoque pronto</th><th className="num">No ar no mês</th><th>Último post</th><th>Alertas</th><th /></tr></thead>
+              <tbody>
+                {rows.map((c) => {
+                  const s = c.summary;
+                  const ok = !!c.feedReadAt;
+                  return (
+                    <tr key={c.id} onClick={() => setDetail(c.id)}>
+                      <td><b>{c.name}</b> {c.handle ? <span className="muted small">@{c.handle}</span> : <span className="conf-tag">sem @</span>}</td>
+                      <td className="num">{ok ? (s.emptyDays.length ? <b className="conf-num-bad">{s.emptyDays.length}</b> : <span className="conf-num-ok"><Check size={13} /> 0</span>) : <span className="muted">não lido</span>}</td>
+                      <td className="num">{ok ? <>{s.stockTotal} <span className="muted small">{fmtCount(s.stock)}</span></> : '–'}</td>
+                      <td className="num">{ok ? <>{s.postedTotal} <span className="muted small">{fmtCount(s.postedInMonth)}</span></> : '–'}</td>
+                      <td>{s.lastPost ? <>{br(s.lastPost)} <span className={`small ${s.daysSinceLast! > 5 ? 'conf-num-bad' : 'muted'}`}>há {s.daysSinceLast} d. úteis</span></> : '–'}</td>
+                      <td>{c.alerts.filter((a) => a.severity === 'alta').length > 0 && <span className="conf-tag bad"><AlertTriangle size={11} /> {c.alerts.filter((a) => a.severity === 'alta').length}</span>} <span className="muted small">{c.alerts.length || ''}</span></td>
+                      <td className="muted small">{c.feedError ? <span className="conf-num-bad">erro na leitura</span> : ok ? ago(c.feedReadAt) : ''}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
 
-        <div className="conf-grid-wrap">
-          <table className="conf-grid">
-            <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Ver o detalhe">{c.name}</th>)}</tr></thead>
-            <tbody>
-              {days.map((d) => (
-                <tr key={d.date} className={`${d.weekend ? 'conf-weekend' : ''} ${d.date === data.today ? 'conf-today' : ''}`}>
-                  <td className="conf-day">{br(d.date)} <span className="muted">{weekdayOf(d.date)}</span>{d.holiday && <span className="conf-holiday" title={d.holiday}> {d.holiday}</span>}</td>
-                  {data.clients.map((c) => {
-                    const items = c.cells[d.date] ?? [];
-                    const future = d.date >= data.today && d.date >= data.period.from;
-                    const empty = !items.length && d.workday;
-                    const cls = empty ? (!c.feedReadAt ? 'conf-unknown' : future ? 'st-vazio' : 'st-perdido') : '';
-                    return (
-                      <td key={c.id} className={`conf-cell ${cls}`} onDragOver={(e) => { if (drag?.client === c.id && empty && future) e.preventDefault(); }} onDrop={() => dropOn(c, d.date)}>
-                        {items.map((it, i) => (
-                          <div key={i} className={`conf-item st-${it.state}`} draggable={it.state === 'sugerido' && can} onDragStart={() => it.pieceKey && setDrag({ client: c.id, pieceKey: it.pieceKey })}
-                            title={`${it.theme}${it.approx ? ' (data aproximada pelo código do post)' : ''}`}>
-                            {it.feed ? <img src={`/api/offices/${office!.id}/conferencia/thumb/${it.feed.code}`} alt="" loading="lazy" />
-                              : it.file ? <img src={`/api/offices/${office!.id}/thumb?w=96&path=${encodeURIComponent(it.file)}`} alt="" loading="lazy" /> : <span className="conf-noimg" />}
-                            <span className="conf-letter">{it.letter ?? '?'}</span>
-                            <span className="conf-theme">{it.state === 'sugerido' ? '* ' : ''}{it.theme}</span>
-                          </div>
-                        ))}
-                        {empty && future && c.feedReadAt ? <span className="conf-empty">vazio</span> : null}
-                      </td>
-                    );
-                  })}
-                </tr>
+          {tab === 'calendario' && <>
+            <div className="conf-legend small" aria-label="Legenda">
+              <span><i className="sw st-publicado" /> Já saiu no Instagram</span>
+              <span><i className="sw st-sugerido" /> Pronto no Drive, encaixado aqui como sugestão (*)</span>
+              <span><i className="sw st-vazio" /> Dia útil vazio: falta post</span>
+              <span><i className="sw st-perdido" /> Passou sem post</span>
+              <span className="muted">Arraste um item laranja para um dia vazio para fixar a ordem (com prévia).</span>
+            </div>
+            <div className="conf-grid-wrap">
+              <table className="conf-grid">
+                <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Abrir o cliente">{c.name}{!c.feedReadAt && <span className="conf-tag">não lido</span>}</th>)}</tr></thead>
+                <tbody>
+                  {days.map((d) => (
+                    <tr key={d.date} className={`${d.weekend ? 'conf-weekend' : ''} ${d.date === data.today ? 'conf-today' : ''}`}>
+                      <td className="conf-day">{br(d.date)} <span className="muted">{weekdayOf(d.date)}</span>{d.date === data.today && <span className="conf-tag">hoje</span>}{d.holiday && <span className="conf-holiday">{d.holiday}</span>}</td>
+                      {data.clients.map((c) => {
+                        const items = c.cells[d.date] ?? [];
+                        const future = d.date >= data.today && d.date >= data.period.from;
+                        const empty = !items.length && d.workday && !!c.feedReadAt;
+                        const cls = empty ? (future ? 'st-vazio' : 'st-perdido') : '';
+                        return (
+                          <td key={c.id} className={`conf-cell ${cls}`} onDragOver={(e) => { if (drag?.client === c.id && empty && future) e.preventDefault(); }} onDrop={() => dropOn(c, d.date)}>
+                            {items.map((it, i) => (
+                              <div key={i} className={`conf-item st-${it.state}`} draggable={it.state === 'sugerido' && can} onDragStart={() => it.pieceKey && setDrag({ client: c.id, pieceKey: it.pieceKey })}
+                                title={`${it.theme}${it.approx ? ' (data aproximada)' : ''}`}>
+                                {it.feed ? <img src={`/api/offices/${office!.id}/conferencia/thumb/${it.feed.code}`} alt="" loading="lazy" />
+                                  : it.file ? <img src={`/api/offices/${office!.id}/thumb?w=96&path=${encodeURIComponent(it.file)}`} alt="" loading="lazy" /> : <span className="conf-noimg" />}
+                                <span className="conf-letter" title={it.letter === 'E' ? 'Estático' : it.letter === 'C' ? 'Carrossel' : it.letter === 'R' ? 'Reels' : ''}>{it.letter ?? '?'}</span>
+                                <span className="conf-theme">{it.state === 'sugerido' ? '* ' : ''}{it.theme}</span>
+                              </div>
+                            ))}
+                            {empty && future && <span className="conf-empty">vazio</span>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>}
+
+          {tab === 'alertas' && (
+            <div className="conf-alert-list">
+              {data.clients.filter((c) => c.alerts.length).map((c) => (
+                <section key={c.id}>
+                  <h5><button className="link" onClick={() => setDetail(c.id)}>{c.name}</button></h5>
+                  <ul className="conf-alerts">{c.alerts.map((a, i) => <li key={i} className={`sev-${a.severity}`}>{a.severity === 'alta' && <AlertTriangle size={12} />} {a.text}</li>)}</ul>
+                </section>
               ))}
-            </tbody>
-          </table>
-        </div>
+              {!allAlerts.length && <p className="muted">Nenhum alerta.</p>}
+            </div>
+          )}
+        </>}
       </>}
 
       {current && data && <ClientDetail c={current} officeId={office!.id} can={can} reading={reading} today={data.today}
@@ -224,11 +295,11 @@ export function ConferenciaPanel() {
 
       {fit && (
         <div className="conf-modal" onClick={() => setFit(null)}>
-          <div className="conf-dialog" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+          <div className="conf-dialog" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h4>Encaixar em {br(fit.day)}</h4>
-            <p className="small">{fit.client.name}: <b>{fit.piece.theme}</b>. Os arquivos ganham o número da ordem de postagem no nome (padrão `NN - LL Formato – Tema`).</p>
-            <label className="conf-field">Número (NN) <input type="number" min={1} max={999} value={fit.n} onChange={(e) => setFit({ ...fit, n: Number(e.target.value) })} style={{ width: 70 }} /></label>
-            <div className="row" style={{ gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+            <p className="small">{fit.client.name}: <b>{fit.piece.theme}</b>. Os arquivos ganham o número da ordem de postagem no nome.</p>
+            <label className="conf-ctl">Número (NN) <input type="number" min={1} max={999} value={fit.n} onChange={(e) => setFit({ ...fit, n: Number(e.target.value) })} style={{ width: 70 }} /></label>
+            <div className="conf-dialog-actions">
               <button onClick={() => setFit(null)}>Cancelar</button>
               <button className="primary" disabled={!Number.isInteger(fit.n) || fit.n < 1} onClick={() => { simulate(fit.client, { tipo: 'encaixar', files: fit.piece.files, number: fit.n }); setFit(null); }}>Ver prévia</button>
             </div>
@@ -238,14 +309,14 @@ export function ConferenciaPanel() {
 
       {plan && (
         <div className="conf-modal" onClick={() => setPlan(null)}>
-          <div className="conf-dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="row between"><h4>{plan.client}: {plan.label}</h4><button className="icon" onClick={() => setPlan(null)}><X size={16} /></button></div>
-            <p className="small muted">Prévia do organizar.py (nada foi movido ainda). Executar grava no registro de movimentações, que permite desfazer. Nada é apagado.</p>
+          <div className="conf-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="row between"><h4>{plan.client}: {plan.label}</h4><button className="icon" onClick={() => setPlan(null)} aria-label="Fechar"><X size={16} /></button></div>
+            <p className="small muted">Prévia: nada foi movido ainda. Ao confirmar, fica no registro de movimentações e dá para desfazer. Nada é apagado.</p>
             <pre className="conf-pre">{plan.output}</pre>
             {plan.skipped.length > 0 && <><p className="small"><b>Ficam onde estão:</b></p><pre className="conf-pre">{plan.skipped.join('\n')}</pre></>}
-            <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <div className="conf-dialog-actions">
               <button onClick={() => setPlan(null)}>Cancelar</button>
-              <button className="primary" disabled={!plan.ok} onClick={execute}>Mover {plan.count} arquivos</button>
+              <button className="primary" disabled={!plan.ok} onClick={execute}>Mover {plan.count} arquivo{plan.count === 1 ? '' : 's'}</button>
             </div>
           </div>
         </div>
@@ -267,6 +338,7 @@ function ClientDetail({ c, officeId, can, reading, today, onClose, onRead, onSim
 }) {
   const [handle, setHandle] = useState(c.handle ?? '');
   useEffect(() => setHandle(c.handle ?? ''), [c.handle]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const saveHandle = async () => {
     try { await api(`/api/offices/${officeId}/conferencia/instagram`, { method: 'PUT', body: { pasta: c.pasta, instagram: handle } }); notify('Arroba salva no squads.json.'); onSaved(); }
     catch (e) { notify((e as Error).message); }
@@ -275,8 +347,8 @@ function ClientDetail({ c, officeId, can, reading, today, onClose, onRead, onSim
   const pieces = useMemo(() => [...c.pieces].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (a.piece.number ?? 999) - (b.piece.number ?? 999)), [c.pieces]);
   const month = today.slice(0, 7);
   return (
-    <div className="conf-modal" onClick={onClose}>
-      <div className="conf-dialog conf-detail" onClick={(e) => e.stopPropagation()}>
+    <div className="conf-drawer-back" onClick={onClose}>
+      <aside className="conf-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Detalhe de ${c.name}`}>
         <div className="row between">
           <h4>{c.name}</h4>
           <button className="icon" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
@@ -327,7 +399,7 @@ function ClientDetail({ c, officeId, can, reading, today, onClose, onRead, onSim
             ))}
           </div>
         </>}
-      </div>
+      </aside>
     </div>
   );
 }
