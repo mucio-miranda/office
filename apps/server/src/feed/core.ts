@@ -225,9 +225,11 @@ export interface ClientInput {
   feed: FeedSnapshot | null;
   /** Impressões já calculadas por arquivo. */
   hashes?: Record<string, string | null>;
+  /** Data planejada no Office (arrastada no calendário), por caminho de arquivo em minúsculas. */
+  planned?: Record<string, string>;
 }
 
-export interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean }
+export interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; /** Data escolhida à mão no calendário (não é só sugestão). */ planned?: boolean }
 export interface ClientReport {
   id: string; name: string; handle: string | null;
   feedReadAt: string | null; feedError: string | null; needsLogin: boolean;
@@ -264,13 +266,23 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
     });
   }
   // 2. o estoque (pronto e fora do feed) ocupa os dias úteis vazios de hoje até a meta, pela ordem NN da pasta (sugestão, com asterisco)
+  //    a peça com data escolhida no calendário fica nela; as outras preenchem os dias livres que sobram
   const occupied = (d: string) => (cells[d] ?? []).length > 0;
   const start = today > period.from ? today : period.from;
   const future = start <= period.to ? workdays(start, period.to) : [];
-  const free = future.filter((d) => !occupied(d));
-  const stock = crossed.filter((c) => c.state === 'estoque')
+  const plannedOf = (c: Crossed) => { for (const f of c.piece.files) { const d = input.planned?.[f.toLowerCase()]; if (d) return d; } return null; };
+  const allStock = crossed.filter((c) => c.state === 'estoque')
     .sort((a, b) => a.piece.month.localeCompare(b.piece.month) || (a.piece.number ?? 999) - (b.piece.number ?? 999) || a.piece.theme.localeCompare(b.piece.theme, 'pt-BR'));
   const suggested = new Map<string, string>();
+  for (const c of allStock) {
+    const d = plannedOf(c);
+    if (!d || d < start || d > period.to) continue;
+    suggested.set(c.piece.key, d);
+    put(d, { state: 'sugerido', letter: c.piece.format ? LETTER[c.piece.format] : null, theme: c.piece.theme, number: c.piece.number, file: fileOf(c.piece), feed: null, pieceKey: c.piece.key, planned: true });
+  }
+  const free = future.filter((d) => !occupied(d));
+  // planejada para depois da meta: não puxa para antes
+  const stock = allStock.filter((c) => !suggested.has(c.piece.key) && !((plannedOf(c) ?? '') > period.to));
   for (const c of stock) {
     const d = free.shift();
     if (!d) break;

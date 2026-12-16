@@ -245,3 +245,27 @@ test('instagram: fixado reconhecido pela posição quando o ícone não vem (@ca
   const plain = markPinned([post('x', '2026-12-15'), post('y', '2026-12-15'), post('z', '2026-12-10')]);
   assert.deepEqual(plain.map((p) => p.pinned), [false, false, false]);
 });
+
+test('calendário: data arrastada fica no dia escolhido; o resto preenche os dias livres', () => {
+  const name = 'Elaine Lima';
+  const files = drive[name].files;
+  const pieces = groupFiles(files);
+  const hashes: Record<string, string> = {};
+  for (const p of pieces) for (const file of p.probe) hashes[file] = fake(p.theme);
+  const base = clientReport({ id: name, name, handle: name, files, scanAlerts: [], feed: snapshot(name), hashes }, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
+  const stock = base.pieces.filter((p) => p.state === 'estoque');
+  assert.ok(stock.length >= 2);
+  const [a, b] = stock;
+  // troca: a segunda vai para o dia da primeira e a primeira vai para 22/12
+  const planned: Record<string, string> = {};
+  for (const f of b.piece.files) planned[f.toLowerCase()] = a.suggested!;
+  for (const f of a.piece.files) planned[f.toLowerCase()] = '2026-12-22';
+  const r = clientReport({ id: name, name, handle: name, files, scanAlerts: [], feed: snapshot(name), hashes, planned }, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
+  const at = (key: string) => r.pieces.find((p) => p.piece.key === key)!.suggested;
+  assert.equal(at(b.piece.key), a.suggested);
+  assert.equal(at(a.piece.key), '2026-12-22');
+  assert.ok(r.cells['2026-12-22'].some((c) => c.pieceKey === a.piece.key && c.planned));
+  // nenhum dia recebe duas sugestões automáticas por causa da troca
+  const auto = Object.values(r.cells).map((list) => list.filter((c) => c.state === 'sugerido' && !c.planned).length);
+  assert.ok(auto.every((n) => n <= 1));
+});

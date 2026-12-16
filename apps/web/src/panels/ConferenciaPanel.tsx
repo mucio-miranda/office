@@ -4,7 +4,7 @@ import { MONTH_STEPS, MONTH_STEP_LABEL, canWork, type MonthRow } from '@office/s
 import { MonthOrganizer, StepPill } from './MonthPanel';
 import { PostsPanel } from './PostsPanel';
 import { useStore } from '../lib/store';
-import { api } from '../lib/api';
+import { api, mediaUrl } from '../lib/api';
 import { usePersisted } from '../lib/persisted';
 import { desktop } from '../lib/desktop';
 
@@ -19,7 +19,7 @@ type Letter = 'E' | 'C' | 'R';
 interface FeedPost { code: string; url: string; format: string; date: string; approx: boolean; pinned: boolean; alt: string }
 interface Piece { key: string; month: string; kind: 'raiz' | 'postado' | 'agendado'; number: number | null; format: string | null; theme: string; files: string[]; probe: string[]; missing: number[]; slides: number }
 interface Crossed { piece: Piece; state: 'publicado' | 'estoque' | 'nao-conferido' | 'fora-do-alcance'; feed: FeedPost | null; distance: number | null; suggested: string | null }
-interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean }
+interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; planned?: boolean }
 interface Alert { kind: string; text: string; file?: string | null; severity: 'alta' | 'media' | 'baixa' }
 interface ClientRep {
   id: string; pasta: string; name: string; handle: string | null; officeClientId: string | null; dir: string | null; monthDirs: Record<string, string | null>;
@@ -72,8 +72,9 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [reading, setReading] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [plan, setPlan] = useState<(Plan & { client: string }) | null>(null);
-  const [drag, setDrag] = useState<{ client: string; pieceKey: string } | null>(null);
-  const [fit, setFit] = useState<{ client: ClientRep; piece: Piece; day: string; n: number } | null>(null);
+  const [drag, setDrag] = useState<{ client: string; pieceKey: string; day: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [view, setView] = useState<{ c: ClientRep; it: Cell; day: string } | null>(null);
   const [savedTab, setTab] = usePersisted<string>('office.conf.aba', 'geral');
   const tab = savedTab === 'clientes' ? 'geral' : savedTab;
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,17 +133,26 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   };
 
   /** NN da ordem: quantos dias com post o mês do cliente tem até esse dia (incluindo ele). */
-  const orderFor = (c: ClientRep, day: string) => {
-    const month = day.slice(0, 7);
-    const used = Object.keys(c.cells).filter((d) => d.startsWith(month) && d < day && c.cells[d].length).length;
-    return used + 1;
-  };
-  const dropOn = (c: ClientRep, day: string) => {
-    if (!drag || drag.client !== c.id) return;
-    const piece = c.pieces.find((p) => p.piece.key === drag.pieceKey)?.piece;
-    setDrag(null);
+  /** Formato da peça no registro de posts do Office. */
+  const postFormat = (f: string | null) => (f === 'carrossel' ? 'carrossel' : f === 'reels' || f === 'stopmotion' ? 'reels' : f === 'story' ? 'story' : 'estatico');
+  const assign = (c: ClientRep, piece: Piece, date: string) =>
+    api(`/api/offices/${office!.id}/clients/${c.officeClientId}/mes/${date.slice(0, 7)}/atribuir`, { body: { files: piece.files, date, format: postFormat(piece.format), theme: piece.theme } });
+  /** Arrastar para outro dia: a peça fica com a data escolhida; se lá havia outra sugestão (uma só), as duas trocam de dia. */
+  const dropOn = async (c: ClientRep, day: string) => {
+    const dg = drag;
+    setDrag(null); setOver(null);
+    if (!office || !dg || dg.client !== c.id || dg.day === day) return;
+    if (!c.officeClientId) { notify(`${c.name} não tem cadastro no Office: não dá para guardar a data.`); return; }
+    const piece = c.pieces.find((p) => p.piece.key === dg.pieceKey)?.piece;
     if (!piece) return;
-    setFit({ client: c, piece, day, n: orderFor(c, day) });
+    const others = (c.cells[day] ?? []).filter((it) => it.state === 'sugerido' && it.pieceKey && it.pieceKey !== piece.key);
+    const other = others.length === 1 ? c.pieces.find((p) => p.piece.key === others[0].pieceKey)?.piece ?? null : null;
+    try {
+      await assign(c, piece, day);
+      if (other) await assign(c, other, dg.day);
+      notify(other ? `${c.name}: "${piece.theme}" foi para ${br(day)} e "${other.theme}" para ${br(dg.day)}.` : `${c.name}: "${piece.theme}" foi para ${br(day)}.`);
+    } catch (e) { notify((e as Error).message); }
+    load();
   };
 
   const pautas = async (c: ClientRep) => {
@@ -303,7 +313,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <span><i className="sw st-sugerido" /> Pronto no Drive, encaixado aqui como sugestão (*)</span>
               <span><i className="sw st-vazio" /> Dia útil vazio: falta post</span>
               <span><i className="sw st-perdido" /> Passou sem post</span>
-              <span className="muted">Arraste um item laranja para um dia vazio para fixar a ordem (com prévia).</span>
+              <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida.</span>
             </div>
             <div className="conf-grid-wrap">
               <table className="conf-grid">
@@ -321,14 +331,21 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
                         const empty = !items.length && !dayAg.length && d.workday && !!c.feedReadAt;
                         const cls = empty ? (future ? 'st-vazio' : 'st-perdido') : '';
                         return (
-                          <td key={c.id} className={`conf-cell ${cls}`} onDragOver={(e) => { if (drag?.client === c.id && empty && future) e.preventDefault(); }} onDrop={() => dropOn(c, d.date)}>
+                          <td key={c.id} className={`conf-cell ${cls} ${over === `${c.id}|${d.date}` ? 'conf-drop' : ''}`}
+                            onDragOver={(e) => { if (drag?.client === c.id && future && d.date !== drag.day) { e.preventDefault(); if (over !== `${c.id}|${d.date}`) setOver(`${c.id}|${d.date}`); } }}
+                            onDragLeave={() => over === `${c.id}|${d.date}` && setOver(null)}
+                            onDrop={(e) => { e.preventDefault(); dropOn(c, d.date); }}>
                             {items.map((it, i) => (
-                              <div key={i} className={`conf-item st-${it.state}`} draggable={it.state === 'sugerido' && can} onDragStart={() => it.pieceKey && setDrag({ client: c.id, pieceKey: it.pieceKey })}
-                                title={`${it.theme}${it.approx ? ' (data aproximada)' : ''}`}>
+                              <div key={i} role="button" tabIndex={0} className={`conf-item st-${it.state} ${it.planned ? 'planned' : ''} ${drag?.pieceKey === it.pieceKey && drag?.client === c.id ? 'dragging' : ''}`}
+                                draggable={it.state === 'sugerido' && can && !!it.pieceKey}
+                                onDragStart={(e) => { if (!it.pieceKey) return; e.dataTransfer.effectAllowed = 'move'; setDrag({ client: c.id, pieceKey: it.pieceKey, day: d.date }); }}
+                                onDragEnd={() => { setDrag(null); setOver(null); }}
+                                onClick={() => setView({ c, it, day: d.date })} onKeyDown={(e) => { if (e.key === 'Enter') setView({ c, it, day: d.date }); }}
+                                title={`${it.theme}${it.approx ? ' (data aproximada)' : ''}. Clique para ver${it.state === 'sugerido' && can ? '; arraste para outro dia' : ''}.`}>
                                 {it.feed ? <img src={`/api/offices/${office!.id}/conferencia/thumb/${it.feed.code}`} alt="" loading="lazy" onError={hideBroken} />
                                   : it.file ? <img src={`/api/offices/${office!.id}/thumb?w=96&path=${encodeURIComponent(it.file)}`} alt="" loading="lazy" onError={hideBroken} /> : <span className="conf-noimg" />}
                                 <span className="conf-letter" title={it.letter === 'E' ? 'Estático' : it.letter === 'C' ? 'Carrossel' : it.letter === 'R' ? 'Reels' : ''}>{it.letter ?? '?'}</span>
-                                <span className="conf-theme">{it.state === 'sugerido' ? '* ' : ''}{it.theme}</span>
+                                <span className="conf-theme">{it.state === 'sugerido' && !it.planned ? '* ' : ''}{it.theme}</span>
                               </div>
                             ))}
                             {dayAg.map((it) => (
@@ -370,19 +387,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
         onClose={() => setDetail(null)} onRead={() => readFeed([current])} onSimulate={(b) => simulate(current, b)} onPautas={() => pautas(current)}
         onSaved={load} notify={notify} />}
 
-      {fit && (
-        <div className="conf-modal" onClick={() => setFit(null)}>
-          <div className="conf-dialog" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-            <h4>Encaixar em {br(fit.day)}</h4>
-            <p className="small">{fit.client.name}: <b>{fit.piece.theme}</b>. Os arquivos ganham o número da ordem de postagem no nome.</p>
-            <label className="conf-ctl">Número (NN) <input type="number" min={1} max={999} value={fit.n} onChange={(e) => setFit({ ...fit, n: Number(e.target.value) })} style={{ width: 70 }} /></label>
-            <div className="conf-dialog-actions">
-              <button onClick={() => setFit(null)}>Cancelar</button>
-              <button className="primary" disabled={!Number.isInteger(fit.n) || fit.n < 1} onClick={() => { simulate(fit.client, { tipo: 'encaixar', files: fit.piece.files, number: fit.n }); setFit(null); }}>Ver prévia</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {view && office && <PostView officeId={office.id} view={view} onClose={() => setView(null)} />}
 
       {plan && (
         <div className="conf-modal" onClick={() => setPlan(null)}>
@@ -398,6 +403,41 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const VIDEO = /\.(mp4|mov|webm|m4v)$/i;
+/** Visualização do post: as lâminas e o vídeo do Drive, ou a miniatura do feed com o link do Instagram. */
+function PostView({ officeId, view, onClose }: { officeId: string; view: { c: ClientRep; it: Cell; day: string }; onClose: () => void }) {
+  const { c, it, day } = view;
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  const piece = it.pieceKey ? c.pieces.find((p) => p.piece.key === it.pieceKey) ?? null : null;
+  const files = piece ? [...piece.piece.files].sort((a, b) => Number(VIDEO.test(b)) - Number(VIDEO.test(a)) || a.localeCompare(b, 'pt-BR', { numeric: true })) : [];
+  const stateText = it.state === 'publicado' ? `Saiu no Instagram em ${br(it.feed?.date ?? day)}${it.approx ? ' (data aproximada)' : ''}` : it.planned ? `Pronto no Drive, data escolhida: ${br(day)}` : `Pronto no Drive, sugerido para ${br(day)}`;
+  return (
+    <div className="conf-modal conf-view-back" onClick={onClose}>
+      <div className="conf-view" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={it.theme}>
+        <div className="row between">
+          <div>
+            <h4>{c.name} · {it.number != null ? `${String(it.number).padStart(2, '0')} ` : ''}{it.theme}</h4>
+            <p className="muted small">{stateText}{piece ? ` · ${piece.piece.files.length} arquivo${piece.piece.files.length === 1 ? '' : 's'}` : ''}</p>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            {it.feed && <button className="small" onClick={() => window.open(it.feed!.url, '_blank', 'noopener')}><Instagram size={13} /> Abrir no Instagram</button>}
+            {piece && desktop && <button className="small" onClick={() => desktop!.showInFolder(piece.piece.files[0])}><FolderOpen size={13} /> Mostrar na pasta</button>}
+            <button className="icon" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
+          </div>
+        </div>
+        <div className="conf-view-strip">
+          {files.length ? files.map((f) => VIDEO.test(f)
+            ? <video key={f} src={mediaUrl(officeId, f)} controls preload="metadata" />
+            : <img key={f} src={`/api/offices/${officeId}/thumb?w=1080&path=${encodeURIComponent(f)}`} alt="" onError={hideBroken} />)
+            : it.feed ? <img src={`/api/offices/${officeId}/conferencia/thumb/${it.feed.code}`} alt="" onError={hideBroken} />
+            : <p className="muted">Sem imagem.</p>}
+        </div>
+        {files.length > 1 && <p className="muted small">{files.length} arquivos: role para o lado para ver todos.</p>}
+      </div>
     </div>
   );
 }

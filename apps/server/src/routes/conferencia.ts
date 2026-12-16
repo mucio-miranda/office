@@ -4,7 +4,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { Client, Office } from '@office/shared';
+import type { Client, ContentPost, Office } from '@office/shared';
 import { requireMember, requireWorker } from '../auth.ts';
 import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
@@ -44,13 +44,22 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
   };
 
   /** Monta a conferência de um cliente: varre o Drive, calcula as impressões das peças e cruza com o feed em cache. */
-  async function reportOf(office: Office, scanned: ScannedClient, period: { from: string; to: string }, today: string) {
+  /** Datas escolhidas no calendário (posts do Office com arquivo, ainda não postados), por arquivo em minúsculas. */
+  const plannedOf = (officeId: string, clientId: string | null) => {
+    const out: Record<string, string> = {};
+    if (!clientId) return out;
+    for (const p of all<ContentPost>("SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND status NOT IN ('cancelado', 'postado')", officeId, clientId))
+      for (const f of p.files ?? []) if (p.date) out[f.toLowerCase()] = p.date;
+    return out;
+  };
+
+  async function reportOf(office: Office, scanned: ScannedClient, period: { from: string; to: string }, today: string, planned?: Record<string, string>) {
     const feed = cachedFeed(scanned.info.instagram);
     const pre = clientReport({ id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed }, period, today);
     // as impressões só são necessárias se há feed para comparar
     const probes = feed?.posts.length ? pre.pieces.flatMap((p) => p.piece.probe) : [];
     const hashes = probes.length ? await hashMany(probes) : {};
-    return clientReport({ id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed, hashes }, period, today);
+    return clientReport({ id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed, hashes, planned }, period, today);
   }
 
   const periodOf = (q: any) => {
@@ -74,8 +83,8 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const scanned = await Promise.all(squad.clientes.map((cl) => scanClient(c.driveRoot, cl, months)));
     const clients: (ClientReport & { pasta: string; officeClientId: string | null; dir: string | null; monthDirs: Record<string, string | null> })[] = [];
     for (const s of scanned) {
-      const r = await reportOf(c.office, s, period, today);
       const oc = officeClients.find((x) => x.folder && base(x.folder) === base(s.info.pasta)) ?? officeClients.find((x) => squadKey(x.name) === squadKey(s.info.nome));
+      const r = await reportOf(c.office, s, period, today, plannedOf(c.officeId, oc?.id ?? null));
       clients.push({ ...r, pasta: s.info.pasta, officeClientId: oc?.id ?? null, dir: s.dir, monthDirs: s.monthDirs });
     }
     const rep = squadReport(clients, period, today);
