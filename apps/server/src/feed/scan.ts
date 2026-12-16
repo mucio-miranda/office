@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Alert, DriveFile, FolderKind } from './core.ts';
@@ -44,7 +44,15 @@ async function entries(dir: string) {
 
 /** A pasta do mês: padrão (`AAAA-MM …`) ou antiga (nome do mês). */
 export async function findMonthDir(redes: string, month: string) {
-  const list = (await entries(redes)).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name);
+  return pickMonthDir(redes, (await entries(redes)).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name), month);
+}
+/** O mesmo, sem esperar (para quem lê a pasta do mês no meio de outra conta: agenda, Gestão do mês). */
+export function findMonthDirSync(redes: string, month: string) {
+  let list: string[] = [];
+  try { list = readdirSync(redes, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name); } catch { return null; }
+  return pickMonthDir(redes, list, month);
+}
+function pickMonthDir(redes: string, list: string[], month: string) {
   const std = list.find((n) => n.startsWith(`${month} `) || n === month);
   if (std) return { dir: path.join(redes, std), standard: true };
   const name = MESES[Number(month.slice(5, 7)) - 1];

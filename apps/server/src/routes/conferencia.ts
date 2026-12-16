@@ -8,7 +8,7 @@ import type { Client, ContentPost, Office } from '@office/shared';
 import { requireMember, requireWorker } from '../auth.ts';
 import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
-import { postedName, squadName } from '../clients/month.ts';
+import { postedDirIn, postedName, squadName } from '../clients/month.ts';
 import { squadKey } from '../clients/squads.ts';
 import { AUTO_MOVE_DISTANCE, type ClientReport, clientReport, squadReport, whatsappText } from '../feed/core.ts';
 import { hashMany } from '../feed/hash.ts';
@@ -168,7 +168,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     if (!found.length) return { files: 0, pieces: [] as string[] };
     const clientDir = path.join(driveRoot, ...cl.pasta.split(/[\\/]/));
     const redes = path.join(clientDir, layoutMap(office.rootPath).novo.redes);
-    const pairs: [string, string][] = found.flatMap((x) => x.piece.files.filter(existsSync).map((f): [string, string] => [f, path.join(path.dirname(f), 'POSTADOS', postedName(f, x.feed!.date))]));
+    const pairs: [string, string][] = found.flatMap((x) => x.piece.files.filter(existsSync).map((f): [string, string] => [f, path.join(postedDirIn(path.dirname(f)), postedName(f, x.feed!.date))]));
     const rel = (f: string) => path.relative(redes, f).split(path.sep).join('/');
     if (!pairs.length || pairs.some(([f]) => rel(f).startsWith('..'))) return { files: 0, pieces: [] as string[] };
     const dir = path.join(process.env.REZZU_TEMP || 'C:\\REZZU-TEMP', 'conferencia');
@@ -212,7 +212,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
         label = 'Marcar como postado';
         for (const f of files) {
           if (/[\\/]POSTAD[OA]S?[\\/][^\\/]+$/i.test(f)) { skipped.push(`${path.basename(f)} já está em POSTADO`); continue; }
-          pairs.push([f, path.join(path.dirname(f), 'POSTADOS', postedName(f, today))]);
+          pairs.push([f, path.join(postedDirIn(path.dirname(f)), postedName(f, today))]);
         }
       } else {
         if (!b.data.number) return reply.code(400).send({ error: 'Falta o número (NN) da ordem.' });
@@ -236,7 +236,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
       label = `Virada de ${mes} para ${next}`;
       for (const x of r.pieces) {
         if (x.state === 'publicado') {
-          for (const f of x.piece.files) if (x.piece.kind === 'raiz') pairs.push([f, path.join(path.dirname(f), 'POSTADOS', postedName(f, x.feed!.date))]);
+          for (const f of x.piece.files) if (x.piece.kind === 'raiz') pairs.push([f, path.join(postedDirIn(path.dirname(f)), postedName(f, x.feed!.date))]);
         } else if (x.state === 'estoque') {
           for (const f of x.piece.files) pairs.push([f, path.join(nextDir, path.basename(f))]);
         } else skipped.push(`${x.piece.theme}: ${x.state === 'fora-do-alcance' ? 'mais antiga do que a leitura do feed alcançou' : 'não conferida'}, fica onde está`);

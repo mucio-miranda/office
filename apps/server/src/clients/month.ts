@@ -8,6 +8,7 @@ import { clientDir } from './folder.ts';
 import { clientDriveFolder } from './drive.ts';
 import { clientPaths, layoutMap } from './layout.ts';
 import { safeName } from './deliver.ts';
+import { findMonthDirSync } from '../feed/scan.ts';
 
 /**
  * Gestão mensal do squad: a checklist de cada cliente no mês e as peças da pasta do mês ligadas às datas do calendário.
@@ -90,9 +91,21 @@ const byName = (a: string, b: string) => path.basename(a).localeCompare(path.bas
 
 /** A pasta do mês do cliente no Drive (ou na pasta local, se o Drive não estiver configurado). */
 export function monthDir(office: Office, client: Client, month: string) {
-  const base = office.driveRoot ? path.join(office.driveRoot, clientDriveFolder(office.driveRoot, client)) : clientDir(office, client);
+  const viaDrive = office.driveRoot ? path.join(office.driveRoot, clientDriveFolder(office.driveRoot, client)) : null;
+  // sem a pasta do Drive no cadastro e com nome diferente da pasta ("Advogada Elaine Lima" × ELAINE LIMA ADVOCACIA): a pasta do cliente
+  const base = viaDrive && existsSync(viaDrive) ? viaDrive : clientDir(office, client);
   if (!base || !existsSync(base)) return null;
-  return clientPaths(base, layoutMap(office.rootPath)).abs('mes', { mes: month });
+  const want = clientPaths(base, layoutMap(office.rootPath)).abs('mes', { mes: month });
+  if (existsSync(want)) return want;
+  // pasta do mês com outro nome (`DEZEMBRO`, `2026-12 Dezembro` sem o cliente): a mesma que a Conferência lê
+  return findMonthDirSync(path.dirname(want), month)?.dir ?? want;
+}
+
+/** Pasta de postados: o padrão é POSTADOS, mas a equipe também usa Postado/POSTADO. */
+export const POSTED_DIR = /^POSTAD[OA]S?$/i;
+/** A pasta de postados que já existe dentro de `dir` (para não criar uma segunda ao lado); se não há, POSTADOS. */
+export function postedDirIn(dir: string) {
+  return path.join(dir, dirsIn(dir).find((d) => POSTED_DIR.test(d)) ?? 'POSTADOS');
 }
 
 /** Os arquivos de mídia que contam como peças: raiz do mês, POSTADOS e a pasta de vídeos (com o POSTADOS dela). */
@@ -102,13 +115,13 @@ export function monthFiles(dir: string) {
   take(dir);
   for (const sub of dirsIn(dir)) {
     const full = path.join(dir, sub);
-    if (/^POSTADOS$/i.test(sub)) take(full);
-    else if (/^V[ÍI]DEOS\b/i.test(sub)) { take(full); for (const s2 of dirsIn(full)) if (/^POSTADOS$/i.test(s2)) take(path.join(full, s2)); }
+    if (POSTED_DIR.test(sub)) take(full);
+    else if (/^V[ÍI]DEOS\b/i.test(sub)) { take(full); for (const s2 of dirsIn(full)) if (POSTED_DIR.test(s2)) take(path.join(full, s2)); }
   }
   return out.sort(byName);
 }
 
-const inPosted = (f: string) => /[\\/]POSTADOS[\\/][^\\/]+$/i.test(f);
+const inPosted = (f: string) => /[\\/]POSTAD[OA]S?[\\/][^\\/]+$/i.test(f);
 /** Peça solta: lâminas "Tema – 01", "Tema - 2", "Tema-03" ficam juntas. */
 const looseStem = (f: string) => path.basename(f, path.extname(f)).replace(/\s*[–-]\s*\d{1,2}$/, '').replace(/\s*\(\d+\)$/, '').trim();
 
@@ -389,7 +402,7 @@ export function postedPlan(files: string[], date: string) {
   const skipped: string[] = [];
   for (const f of files) {
     if (inPosted(f) || !existsSync(f)) continue;
-    const to = path.join(path.dirname(f), 'POSTADOS', postedName(f, date));
+    const to = path.join(postedDirIn(path.dirname(f)), postedName(f, date));
     if (existsSync(to) || plan.some((r) => r.to.toLowerCase() === to.toLowerCase())) { skipped.push(`${path.basename(f)}: já existe ${path.basename(to)} em POSTADOS`); continue; }
     plan.push({ from: f, to });
   }
