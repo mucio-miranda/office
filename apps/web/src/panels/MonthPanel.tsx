@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FolderOpen, Play, RotateCcw, Wand2, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, Play, RotateCcw, Wand2, X } from 'lucide-react';
 import {
   CHECK_STATE_LABEL, MONTH_STEPS, MONTH_STEP_LABEL, POST_FORMAT_LABEL, canWork,
   type CheckState, type ContentPost, type MonthPiece, type MonthRow, type MonthStep, type RenamePlan,
@@ -162,6 +162,10 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
   const [drag, setDrag] = useState<MonthPiece | null>(null);
   const [preview, setPreview] = useState(false);
   const [lastUndo, setLastUndo] = useState<string | null>(null);
+  // "Juntar como carrossel": peças marcadas, na ordem em que foram marcadas (vira a ordem das lâminas)
+  const [sel, setSel] = useState<string[]>([]);
+  const [carTheme, setCarTheme] = useState('');
+  const [merging, setMerging] = useState(false);
   const can = !!office && canWork(office.role);
   const url = `/api/offices/${office!.id}/clients/${row.client.id}/mes/${mes}`;
 
@@ -206,6 +210,25 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
       notify(r.renamed.length ? `${r.renamed.length} arquivos renomeados na pasta do mês.` : 'A pasta já estava no padrão.');
     } catch (e) { notify((e as Error).message); }
   };
+  /** tema sugerido: o da primeira peça, sem o nome do arquivo da câmera (`Torta de abacaxi – _SJR0061` → `Torta de abacaxi`) */
+  const themeOf = (p: MonthPiece) => p.theme.replace(/\s+[–-]\s+(?:_?[A-Z]{2,4}_?\d{3,6}|DSC\w*|IMG\w*)(?:\s+[–-]\s+.*)?$/i, '').trim() || p.theme;
+  const toggle = (p: MonthPiece) => {
+    if (!sel.length) setCarTheme(themeOf(p));
+    setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
+  };
+  const merge = async () => {
+    const chosen = sel.map((k) => d?.pieces.find((p) => p.key === k)).filter(Boolean) as MonthPiece[];
+    const files = chosen.flatMap((p) => p.files);
+    if (files.length < 2 || !carTheme.trim()) return;
+    setMerging(true);
+    try {
+      const r = await api<{ id: string | null; renamed: RenamePlan[]; number: number }>(`${url}/carrossel`, { body: { files, theme: carTheme.trim() } });
+      setSel([]);
+      if (r.id) setLastUndo(r.id);
+      notify(`Carrossel ${String(r.number).padStart(2, '0')} criado com ${files.length} lâminas.`);
+    } catch (e) { notify((e as Error).message); }
+    finally { setMerging(false); }
+  };
   const undo = async () => {
     if (!lastUndo) return;
     try { const r = await api<{ undone: number }>(`/api/offices/${office!.id}/renomeacoes/${lastUndo}/desfazer`, { body: {} }); setLastUndo(null); notify(`${r.undone} nomes voltaram ao que eram.`); }
@@ -231,10 +254,16 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
         onClick={() => { if (can && usePad.getState().active) movePiece(p); }}
         title={`${p.files.map(base).join('\n')}${p.posted ? '\n(postado)' : ''}`}
       >
+        {!small && can && !p.files.some((f) => /\.(mp4|mov)$/i.test(f)) && (
+          <input type="checkbox" className="pick" checked={sel.includes(p.key)} onChange={() => toggle(p)}
+            aria-label={`Marcar ${p.theme} para juntar num carrossel`} title={sel.includes(p.key) ? `Lâmina ${sel.indexOf(p.key) + 1} do carrossel` : 'Marcar para juntar num carrossel'}
+            onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} />
+        )}
         <div className="thumb">
           {img && <img src={thumbUrl(office!.id, img, small ? 120 : 240)} alt="" loading="lazy" />}
           {p.files.some((f) => /\.(mp4|mov)$/i.test(f)) && <Play size={14} className="play" />}
           {p.files.length > 1 && <span className="count">{p.files.length}</span>}
+          {sel.includes(p.key) && <span className="order" aria-hidden>{sel.indexOf(p.key) + 1}</span>}
           {p.posted && <CheckCircle2 size={14} className="posted-mark" aria-label="postado" />}
           {small && can && (
             <button className="unassign" title="Tirar do calendário" aria-label={`Tirar ${p.theme} do calendário`}
@@ -288,7 +317,18 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
           onDragOver={(e) => drag && e.preventDefault()} onDrop={() => { if (drag?.date) assign(drag, null); setDrag(null); }}
         >
           <h4><CalendarDays size={14} /> Sem data ({undated.length})</h4>
-          <p className="muted small-print">Arraste a peça para o dia do post. Para tirar do calendário, use o × na peça ou arraste de volta para cá.</p>
+          <p className="muted small-print">Arraste a peça para o dia do post. Para tirar do calendário, use o × na peça ou arraste de volta para cá. Para um carrossel, marque as fotos na ordem das lâminas.</p>
+          {!!sel.length && (
+            <div className="carousel-bar">
+              <b><GalleryHorizontal size={14} /> {sel.length} marcada{sel.length > 1 ? 's' : ''}</b>
+              <label>Tema do carrossel<input value={carTheme} maxLength={80} onChange={(e) => setCarTheme(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && merge()} /></label>
+              <div className="row gap">
+                <button className="small primary" disabled={merging || !carTheme.trim() || d!.pieces.filter((p) => sel.includes(p.key)).flatMap((p) => p.files).length < 2} onClick={merge}>Juntar como carrossel</button>
+                <button className="small" onClick={() => setSel([])}>Limpar</button>
+              </div>
+              <small className="muted">A ordem em que você marcou é a ordem das lâminas. Os arquivos são renomeados na pasta; dá para desfazer.</small>
+            </div>
+          )}
           {!d && <p className="muted">Lendo a pasta…</p>}
           {undated.map((p) => <Piece key={p.key} p={p} />)}
           {!!postedList.length && <><h4><CheckCircle2 size={14} /> POSTADOS ({postedList.length})</h4>{postedList.map((p) => <Piece key={p.key} p={p} />)}</>}

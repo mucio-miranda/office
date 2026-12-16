@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // month.ts usa o banco: aponta a pasta de dados para um lugar descartável antes de importar
 process.env.OFFICE_DATA = mkdtempSync(path.join(tmpdir(), 'office-mes-db-'));
-const { groupPieces, monthFiles, parseName, renamePlan, runRenames, squadName } = await import('./month.ts');
+const { carouselPlan, groupPieces, monthFiles, parseName, renamePlan, runRenames, squadName } = await import('./month.ts');
 
 test('lê os nomes do padrão do squad, da entrega da Mesa e da pasta de vídeos', () => {
   assert.deepEqual(parseName('06 2026-11-16 Carrossel – Clareamento mitos e verdades – 02.png'),
@@ -119,4 +119,29 @@ test('a pasta do mês: raiz, POSTADOS e vídeos; reservas, descartadas e mosaico
     'VÍDEOS – Novembro/Reels – V.mp4', 'VÍDEOS – Novembro/POSTADOS/Reels – postado 2026-11-12 – W.mp4', 'ENSAIOS – Novembro/f.jpg']) writeFileSync(path.join(dir, f), '.');
   const got = monthFiles(dir).map((f) => path.relative(dir, f).replaceAll('\\', '/')).sort();
   assert.deepEqual(got, ['01 2026-11-03 Estático – A.png', 'POSTADOS/x.png', 'VÍDEOS – Novembro/POSTADOS/Reels – postado 2026-11-12 – W.mp4', 'VÍDEOS – Novembro/Reels – V.mp4']);
+});
+
+test('juntar como carrossel: ordem da seleção, próximo número livre e travas', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'office-carrossel-'));
+  const f = (n: string) => { const p = path.join(dir, n); writeFileSync(p, 'x'); return p; };
+  const a = f('Torta de abacaxi – _SJR0061.jpg'), b = f('Torta de abacaxi – _SJR0069.jpg'), c = f('Torta de abacaxi – _SJR0071.jpg');
+  f('16 Estático – Bolo branco.jpg');
+  const v = f('Reels – Bastidor.mp4');
+  const pieces = groupPieces(monthFiles(dir));
+  const r = carouselPlan(pieces, [c, a, b], 'Torta de abacaxi');
+  assert.ok(typeof r !== 'string');
+  assert.equal(r.number, 17);
+  assert.deepEqual(r.plan.map((x) => [path.basename(x.from), path.basename(x.to)]), [
+    ['Torta de abacaxi – _SJR0071.jpg', '17 - 01 Carrossel – Torta de abacaxi.jpg'],
+    ['Torta de abacaxi – _SJR0061.jpg', '17 - 02 Carrossel – Torta de abacaxi.jpg'],
+    ['Torta de abacaxi – _SJR0069.jpg', '17 - 03 Carrossel – Torta de abacaxi.jpg'],
+  ]);
+  // depois de renomear, a pasta lê como uma peça só
+  runRenames(r.plan);
+  const after = groupPieces(monthFiles(dir)).filter((p) => p.format === 'carrossel');
+  assert.equal(after.length, 1);
+  assert.equal(after[0].files.length, 3);
+  assert.equal(after[0].number, 17);
+  assert.equal(carouselPlan(pieces, [a], 'X'), 'Escolha pelo menos duas imagens para o carrossel.');
+  assert.match(carouselPlan(groupPieces(monthFiles(dir)), [after[0].files[0], v], 'X') as string, /só de imagens/);
 });

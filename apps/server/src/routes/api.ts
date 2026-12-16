@@ -43,7 +43,7 @@ import { runGit } from '../agents/gitLocal.ts';
 import { disconnectDriveApi, driveApiStatus, driveCopyStatus, driveLoginUrl, finishDriveLogin, getDriveCopy, makeShortcut, redirectUri, setDriveApiClient, startDriveCopy, waitDriveCopy } from '../clients/googleDrive.ts';
 import { addClientRef, addNicheRef, fetchImage, removeClientRef, removeNicheRef, setNicheFont } from '../clients/references.ts';
 import { clientDir, ensureStructure, folderName, indexClient, insideDir } from '../clients/folder.ts';
-import { applyRenames, assignPiece, autoOf, isMonth, monthOf, piecesOf, renamePlan, saveCheck, undoRenames } from '../clients/month.ts';
+import { applyRenames, assignPiece, autoOf, isMonth, mergeCarousel, monthOf, piecesOf, renamePlan, saveCheck, undoRenames } from '../clients/month.ts';
 import { thumbOf } from '../clients/thumb.ts';
 import { RAW, rawPreview } from '../clients/raw.ts';
 import { HEIC, heicJpeg } from '../clients/heic.ts';
@@ -1321,6 +1321,21 @@ export async function api(app: FastifyInstance) {
       try {
         const res = applyRenames(c.office, c.client, c.mes, `user:${req.user.id}`);
         if (res.renamed.length) logActivity(c.officeId, `user:${req.user.id}`, 'organizou a pasta do mês', `${c.client.name} ${c.mes}: ${res.renamed.length} arquivos renomeados`);
+        invalidate(c.officeId, 'posts');
+        invalidate(c.officeId, 'months');
+        return res;
+      } catch (e) { return reply.code(409).send({ error: `Nada mudou: ${(e as Error).message}` }); }
+    });
+    r.post('/api/offices/:officeId/clients/:id/mes/:mes/carrossel', async (req, reply) => {
+      const c = monthCtx(req, reply, true);
+      if (!c) return;
+      const b = body(z.object({ files: z.array(z.string().max(600)).min(2).max(40), theme: z.string().min(1).max(120) }), req, reply);
+      if (!b) return;
+      if (!b.files.every((f) => inside(c.officeId, f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais.' });
+      try {
+        const res = mergeCarousel(c.office, c.client, c.mes, b.files, b.theme, `user:${req.user.id}`);
+        if (typeof res === 'string') return reply.code(409).send({ error: res });
+        logActivity(c.officeId, `user:${req.user.id}`, 'juntou um carrossel', `${c.client.name} ${c.mes}: ${String(res.number).padStart(2, '0')} ${b.theme} (${b.files.length} arquivos)`);
         invalidate(c.officeId, 'posts');
         invalidate(c.officeId, 'months');
         return res;

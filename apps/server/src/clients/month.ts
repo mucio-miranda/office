@@ -275,6 +275,54 @@ export function applyRenames(office: Office, client: Client, month: string, by: 
   return { id, renamed, skipped };
 }
 
+/**
+ * "Juntar como carrossel": as peças escolhidas viram um carrossel só, `NN - LL Carrossel – Tema`, na ordem em que vieram.
+ * O número é o menor que as peças já têm; sem número, o próximo livre do feed. Só renomeia dentro da pasta de cada arquivo,
+ * nunca sobrescreve e fica registrado para desfazer (mesmo registro do "Aplicar na pasta"). Se uma das peças já está no
+ * calendário, o post dela passa a ser o carrossel.
+ */
+export function carouselPlan(pieces: MonthPiece[], files: string[], theme: string): { plan: RenamePlan[]; number: number; posted: boolean; postId: string | null } | string {
+  const lower = (s: string) => s.toLowerCase();
+  const want = files.map(lower);
+  const chosen = pieces.filter((p) => p.files.some((f) => want.includes(lower(f))));
+  if (!chosen.length) return 'Essas peças não estão mais na pasta do mês.';
+  const ordered = [...new Set(files.flatMap((f) => chosen.find((p) => p.files.some((x) => lower(x) === lower(f)))?.files ?? []))];
+  if (ordered.length < 2) return 'Escolha pelo menos duas imagens para o carrossel.';
+  if (ordered.some((f) => !/\.(png|jpe?g|webp|heic|heif)$/i.test(f))) return 'Carrossel é só de imagens: tire o vídeo da seleção.';
+  if (ordered.length > 20) return 'O Instagram aceita até 20 lâminas por carrossel.';
+  const posted = chosen.every((p) => p.posted);
+  if (!posted && chosen.some((p) => p.posted)) return 'Não dá para juntar peça postada com peça que ainda não foi ao ar.';
+  const posts = [...new Set(chosen.map((p) => p.postId).filter(Boolean))] as string[];
+  if (posts.length > 1) return 'Mais de uma dessas peças já está no calendário: tire as outras do calendário antes de juntar.';
+  const name = safeName(theme).trim();
+  if (!name) return 'Dê um tema ao carrossel.';
+  const video = (p: MonthPiece) => p.files.some((f) => /\.(mp4|mov)$/i.test(f));
+  const own = chosen.map((p) => p.number).filter((n): n is number => n != null);
+  const number = own.length ? Math.min(...own) : Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => p.number ?? 0)) + 1;
+  const plan = ordered.map((f, i) => ({ from: f, to: path.join(path.dirname(f), squadName({ number, format: 'carrossel', theme: name }, i, ordered.length, path.extname(f), posted)) }))
+    .filter((r) => path.resolve(r.to) !== path.resolve(r.from));
+  const froms = new Set(plan.map((r) => lower(r.from)));
+  const taken = plan.find((r) => existsSync(r.to) && !froms.has(lower(r.to)));
+  if (taken) return `${path.basename(taken.to)} já existe na pasta: troque o tema.`;
+  return { plan, number, posted, postId: posts[0] ?? null };
+}
+
+export function mergeCarousel(office: Office, client: Client, month: string, files: string[], theme: string, by: string) {
+  const { pieces } = piecesOf(office, client, month);
+  const res = carouselPlan(pieces, files, theme);
+  if (typeof res === 'string') return res;
+  const renamed = res.plan.length ? runRenames(res.plan) : [];
+  const id = renamed.length ? uid() : null;
+  if (id) insert('folder_renames', { id, officeId: office.id, clientId: client.id, month, renames: renamed, createdAt: now(), createdBy: by, undoneAt: null } as never);
+  retargetPosts(office.id, client.id, renamed);
+  if (res.postId) {
+    const map = new Map(renamed.map((r) => [r.from.toLowerCase(), r.to]));
+    const all2 = res.plan.length ? res.plan.map((r) => map.get(r.from.toLowerCase()) ?? r.from) : files;
+    update('content_posts', res.postId, { files: all2, format: 'carrossel', theme: safeName(theme).trim().slice(0, 200), number: res.number, updatedAt: now(), updatedBy: by });
+  }
+  return { id, renamed, number: res.number };
+}
+
 export function undoRenames(officeId: string, id: string) {
   const row = one<{ id: string; clientId: string; renames: RenamePlan[]; undoneAt: string | null }>('SELECT * FROM folder_renames WHERE id = ? AND office_id = ?', id, officeId);
   if (!row) return 'Registro não encontrado.';
