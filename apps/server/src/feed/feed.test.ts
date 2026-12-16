@@ -204,7 +204,9 @@ test('14/12/2026 · Daniella e Ana Catunda: POSTADO/Agendado que não está no f
   assert.ok(kinds(d, 'postado-sem-feed').some((t) => t.includes('Benefício negado')));
   // a peça com data antiga no nome (06/12) que não saiu é só estoque: a data não conta
   assert.deepEqual(state(d, 'Por que fazer um planejamento previdenciário'), ['estoque']);
-  assert.equal(d.summary.stockTotal, 7);
+  // a de POSTADO fora do feed fica só no alerta: não conta no estoque nem é sugerida de novo (16/12/2026)
+  assert.equal(d.summary.stockTotal, 6);
+  assert.ok(!d.pieces.find((p) => p.piece.theme.startsWith('Benefício negado'))!.suggested);
   const a = report('Dra. Ana Catunda');
   assert.equal(kinds(a, 'postado-sem-feed').length, 6);
   assert.deepEqual(state(a, 'Habeas corpus'), ['estoque']);
@@ -268,4 +270,41 @@ test('calendário: data arrastada fica no dia escolhido; o resto preenche os dia
   // nenhum dia recebe duas sugestões automáticas por causa da troca
   const auto = Object.values(r.cells).map((list) => list.filter((c) => c.state === 'sugerido' && !c.planned).length);
   assert.ok(auto.every((n) => n <= 1));
+});
+
+test('enquadramento: a mesma foto mais aberta no post bate; outra foto não (Bolo de Mãe, 16/12/2026)', async () => {
+  const { frameMatch, FRAME_MATCH, resize } = await import('./frame.ts');
+  // "foto" sintética com formas em posições fixas, 200×260
+  const scene = (seed: number) => {
+    const w = 200, h = 260, px = new Float32Array(w * h);
+    let s = seed;
+    const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let i = 0; i < px.length; i++) px[i] = 120;
+    for (let k = 0; k < 14; k++) {
+      const cx = rnd() * w, cy = rnd() * h, r = 10 + rnd() * 35, v = rnd() * 255;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 < r * r) px[y * w + x] = v;
+    }
+    return { w, h, px };
+  };
+  const photo = scene(7);
+  // peça do Drive: recorte 3:4 mais fechado da foto; post: a foto quase inteira, quadrada, em 64 px
+  const piece = resize(photo, 40, 50, 120, 160, 128, 170);
+  const post = resize(photo, 0, 30, 200, 200, 64, 64);
+  const other = resize(scene(99), 0, 30, 200, 200, 64, 64);
+  assert.ok(frameMatch(piece, post) >= FRAME_MATCH, `mesma foto: ${frameMatch(piece, post)}`);
+  assert.ok(frameMatch(piece, other) < FRAME_MATCH, `outra foto: ${frameMatch(piece, other)}`);
+});
+
+test('calendário: peça em POSTADO que o feed não mostra vira alerta, não sugestão (Bolo de Mãe, 16/12/2026)', () => {
+  const name = 'Elaine Lima';
+  const files = drive[name].files.map((f) => ({ ...f, kind: 'postado' as const }));
+  const pieces = groupFiles(files);
+  const hashes: Record<string, string> = {};
+  for (const p of pieces) for (const file of p.probe) hashes[file] = fake(p.theme);
+  const r = clientReport({ id: name, name, handle: name, files, scanAlerts: [], feed: snapshot(name), hashes }, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
+  const loose = r.pieces.filter((p) => p.state === 'estoque');
+  assert.ok(loose.length >= 1);
+  assert.ok(loose.every((p) => !p.suggested));
+  assert.ok(!Object.values(r.cells).flat().some((c) => c.state === 'sugerido'));
+  assert.ok(r.alerts.some((a) => a.kind === 'postado-sem-feed'));
 });

@@ -147,7 +147,8 @@ export type PieceState =
 
 export interface Crossed { piece: Piece; state: PieceState; feed: FeedPost | null; distance: number | null }
 
-export function cross(pieces: Piece[], feed: FeedSnapshot | null) {
+/** `frames`: segunda opinião por enquadramento (frame.ts), arquivo → código do post → distância equivalente. */
+export function cross(pieces: Piece[], feed: FeedSnapshot | null, frames?: Record<string, Record<string, number>>) {
   const pairs: { p: number; f: number; d: number }[] = [];
   const posts = feed?.posts ?? [];
   pieces.forEach((piece, p) => {
@@ -155,6 +156,7 @@ export function cross(pieces: Piece[], feed: FeedSnapshot | null) {
       if (!post.hash) return;
       let best: number | null = null;
       for (const h of piece.hashes ?? []) if (h) { const d = hamming(h, post.hash); if (best == null || d < best) best = d; }
+      for (const f of piece.probe) { const d = frames?.[f]?.[post.code]; if (d != null && (best == null || d < best)) best = d; }
       if (best == null) return;
       // vídeo com post de foto (ou o contrário) é raro: pesa contra, sem proibir
       const d = best + (isVideoFormat(piece.format) !== (post.format === 'reels') ? 4 : 0);
@@ -227,6 +229,8 @@ export interface ClientInput {
   hashes?: Record<string, string | null>;
   /** Data planejada no Office (arrastada no calendário), por caminho de arquivo em minúsculas. */
   planned?: Record<string, string>;
+  /** Mesma foto com outro enquadramento (frame.ts), para o que a impressão não achou. */
+  frames?: Record<string, Record<string, number>>;
 }
 
 export interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; /** Data escolhida à mão no calendário (não é só sugestão). */ planned?: boolean }
@@ -249,7 +253,7 @@ const zero = (): Record<Letter, number> => ({ E: 0, C: 0, R: 0 });
 
 export function clientReport(input: ClientInput, period: { from: string; to: string }, today: string): ClientReport {
   const pieces = groupFiles(input.files).map((p) => ({ ...p, hashes: p.probe.map((f) => input.hashes?.[f] ?? null) }));
-  const { crossed, orphans } = cross(pieces, input.feed);
+  const { crossed, orphans } = cross(pieces, input.feed, input.frames);
   const month = today.slice(0, 7);
   const cells: Record<string, Cell[]> = {};
   const put = (d: string, c: Cell) => { (cells[d] ??= []).push(c); };
@@ -281,8 +285,10 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
     put(d, { state: 'sugerido', letter: c.piece.format ? LETTER[c.piece.format] : null, theme: c.piece.theme, number: c.piece.number, file: fileOf(c.piece), feed: null, pieceKey: c.piece.key, planned: true });
   }
   const free = future.filter((d) => !occupied(d));
-  // planejada para depois da meta: não puxa para antes
-  const stock = allStock.filter((c) => !suggested.has(c.piece.key) && !((plannedOf(c) ?? '') > period.to));
+  // planejada para depois da meta: não puxa para antes. Peça na pasta de postados que o feed não mostra não é sugerida
+  // de novo: a equipe já a deu por postada, então vira só o alerta "está em POSTADO e não aparece no feed" (Bolo de Mãe,
+  // 16/12/2026: a Colherada já no ar aparecia para postar no dia)
+  const stock = allStock.filter((c) => !suggested.has(c.piece.key) && !((plannedOf(c) ?? '') > period.to) && c.piece.kind !== 'postado');
   for (const c of stock) {
     const d = free.shift();
     if (!d) break;
@@ -299,7 +305,8 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
   for (const p of input.feed?.posts ?? []) if (p.date.slice(0, 7) === month) { postedInMonth[LETTER[p.format]]++; postedTotal++; }
   const stockCount = zero();
   let stockTotal = 0;
-  for (const c of crossed) if (c.state === 'estoque' && c.piece.format) { stockCount[LETTER[c.piece.format]]++; stockTotal++; }
+  // estoque é o que dá para agendar: a peça em POSTADO fora do feed fica só no alerta
+  for (const c of crossed) if (c.state === 'estoque' && c.piece.kind !== 'postado' && c.piece.format) { stockCount[LETTER[c.piece.format]]++; stockTotal++; }
   const lastPost = (input.feed?.posts ?? []).filter((p) => !p.pinned && p.date <= today).map((p) => p.date).sort().at(-1) ?? null;
 
   // alertas

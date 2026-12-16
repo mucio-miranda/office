@@ -11,6 +11,7 @@ import { clientPaths, layoutMap } from '../clients/layout.ts';
 import { postedDirIn, postedName, squadName } from '../clients/month.ts';
 import { squadKey } from '../clients/squads.ts';
 import { AUTO_MOVE_DISTANCE, type ClientReport, clientReport, squadReport, whatsappText } from '../feed/core.ts';
+import { framePairs } from '../feed/frame.ts';
 import { hashMany } from '../feed/hash.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
@@ -59,7 +60,16 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     // as impressões só são necessárias se há feed para comparar
     const probes = feed?.posts.length ? pre.pieces.flatMap((p) => p.piece.probe) : [];
     const hashes = probes.length ? await hashMany(probes) : {};
-    return clientReport({ id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed, hashes, planned }, period, today);
+    const input = { id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed, hashes, planned };
+    const first = clientReport(input, period, today);
+    // o que sobrou sem par (peça fora do feed × post sem peça) ainda pode ser a mesma foto com outro enquadramento
+    const loose = first.pieces.filter((x) => x.state === 'estoque').map((x) => x.piece.probe[0]).filter((f): f is string => !!f);
+    // todos os posts lidos sem peça (o `orphans` do relatório é só o do período)
+    const taken = new Set(first.pieces.map((x) => x.feed?.code).filter(Boolean));
+    const free = (feed?.posts ?? []).filter((p) => !taken.has(p.code));
+    if (!loose.length || !free.length) return first;
+    const frames = await framePairs(loose, free);
+    return Object.keys(frames).length ? clientReport({ ...input, frames }, period, today) : first;
   }
 
   const periodOf = (q: any) => {
