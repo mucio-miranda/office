@@ -10,11 +10,11 @@ import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
 import { postedName, squadName } from '../clients/month.ts';
 import { squadKey } from '../clients/squads.ts';
-import { type ClientReport, clientReport, squadReport, whatsappText } from '../feed/core.ts';
+import { AUTO_MOVE_DISTANCE, type ClientReport, clientReport, squadReport, whatsappText } from '../feed/core.ts';
 import { hashMany } from '../feed/hash.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
-import { readSquads, scanClient, squadsFile, type ScannedClient } from '../feed/scan.ts';
+import { readSquads, scanClient, squadsFile, type ScannedClient, type SquadClient } from '../feed/scan.ts';
 import { addDays, lastDayOfMonth, monthsIn, nextMonth } from '../feed/workdays.ts';
 import { parseFeedName } from '../feed/names.ts';
 
@@ -26,6 +26,8 @@ import { parseFeedName } from '../feed/names.ts';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const todayBr = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+/** Quantos dias para trás a leitura do feed vai (pedido do dono, 16/12/2026). */
+const FEED_DAYS = 60;
 const base = (p: string) => squadKey(p.split(/[\\/]/).filter(Boolean).pop() ?? '');
 const plans = new Map<string, { officeId: string; base: string; file: string; pairs: [string, string][]; label: string; clientName: string; createdAt: number }>();
 
@@ -96,8 +98,12 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     if (!cl.instagram) return reply.code(400).send({ error: `${cl.nome} não tem @ do Instagram cadastrado.` });
     const from = b.data.de ?? `${todayBr().slice(0, 7)}-01`;
     try {
-      const snap = await readFeed(cl.instagram, addDays(from, -5));
-      return { handle: snap.handle, readAt: snap.readAt, posts: snap.posts.length, error: snap.error ?? null, needsLogin: !!snap.needsLogin, machine: machineName() };
+      // lê por tempo, não por quantidade: até 60 dias atrás (ou o começo do mês pedido, se for antes)
+      const since = [addDays(todayBr(), -FEED_DAYS), addDays(from, -5)].sort()[0];
+      const snap = await readFeed(cl.instagram, since);
+      // pedido do dono (16/12/2026): o que a leitura achou no feed sai da raiz da pasta do mês e vai para POSTADOS sozinho
+      const moved = snap.posts.length ? await moveFound(c.office, c.officeId, c.driveRoot, cl, from, `user:${req.user.id}`).catch((e) => ({ files: 0, pieces: [] as string[], error: (e as Error).message })) : { files: 0, pieces: [] as string[] };
+      return { handle: snap.handle, readAt: snap.readAt, posts: snap.posts.length, error: snap.error ?? null, needsLogin: !!snap.needsLogin, machine: machineName(), moved };
     } catch (e) {
       return reply.code(500).send({ error: `Não consegui ler o feed: ${(e as Error).message}` });
     }
@@ -139,6 +145,35 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     execFile('python', [organizar(office), 'mover', plan, ...(executar ? ['--executar'] : [])], { timeout: 300_000, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, maxBuffer: 8 << 20 },
       (err, stdout, stderr) => resolve({ ok: !err, output: `${stdout}${stderr}`.trim() }));
   });
+
+  /**
+   * Depois de ler o feed: peça da raiz da pasta do mês que aparece no feed (por conteúdo, com folga menor que a do
+   * "publicado") vai para POSTADOS com `_postado`, pelo organizar.py (registro e desfazer). Pasta Agendado e o que já
+   * está em POSTADOS ficam como estão. Nada é apagado.
+   */
+  const moveFound = async (office: Office, officeId: string, driveRoot: string, cl: SquadClient, from: string, by: string) => {
+    const today = todayBr();
+    const scanned = await scanClient(driveRoot, cl, monthsIn(from < today ? from : today, `${nextMonth(today.slice(0, 7))}-01`));
+    const r = await reportOf(office, scanned, { from, to: today }, today);
+    const found = r.pieces.filter((x) => x.state === 'publicado' && x.piece.kind === 'raiz' && x.feed && (x.distance ?? 99) <= AUTO_MOVE_DISTANCE);
+    if (!found.length) return { files: 0, pieces: [] as string[] };
+    const clientDir = path.join(driveRoot, ...cl.pasta.split(/[\\/]/));
+    const redes = path.join(clientDir, layoutMap(office.rootPath).novo.redes);
+    const pairs: [string, string][] = found.flatMap((x) => x.piece.files.filter(existsSync).map((f): [string, string] => [f, path.join(path.dirname(f), 'POSTADOS', postedName(f, x.feed!.date))]));
+    const rel = (f: string) => path.relative(redes, f).split(path.sep).join('/');
+    if (!pairs.length || pairs.some(([f]) => rel(f).startsWith('..'))) return { files: 0, pieces: [] as string[] };
+    const dir = path.join(process.env.REZZU_TEMP || 'C:\\REZZU-TEMP', 'conferencia');
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `postados-${randomBytes(6).toString('hex')}.json`);
+    writeFileSync(file, JSON.stringify({ base: redes, mover: pairs.map(([o, d]) => [rel(o), rel(d)]) }, null, 1));
+    const sim = await runOrganizar(office, file, false);
+    if (!sim.ok) throw new Error(`organizar.py recusou a simulação: ${sim.output.slice(-300)}`);
+    const res = await runOrganizar(office, file, true);
+    if (!res.ok) throw new Error(`organizar.py não moveu: ${res.output.slice(-300)}`);
+    const pieces = found.map((x) => x.piece.theme);
+    logActivity(officeId, by, 'moveu para POSTADOS (achados no feed)', `${cl.nome}: ${pieces.join(', ')} (${pairs.length} arquivos)`);
+    return { files: pairs.length, pieces };
+  };
 
   app.post('/api/offices/:officeId/conferencia/plano', async (req, reply) => {
     const c = ctx(req, reply, true);

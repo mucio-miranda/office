@@ -5,7 +5,7 @@ import puppeteer, { type Browser } from 'puppeteer-core';
 import { config } from '../config.ts';
 import type { FeedPost, FeedSnapshot } from './core.ts';
 import { hashBuffer } from './hash.ts';
-import { cleanHandle, oldestOf, toFeedPost, type RawGridItem } from './instagram.ts';
+import { cleanHandle, markPinned, oldestOf, toFeedPost, type RawGridItem } from './instagram.ts';
 
 /**
  * Leitura do feed real: o Chrome deste computador abre a página pública do perfil, rola a grade e lê o DOM (data no `alt`
@@ -93,7 +93,7 @@ async function readNow(handleRaw: string, since: string): Promise<FeedSnapshot> 
       const before = items.size;
       for (const it of batch) { const code = it.href.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/)?.[1]; if (code && !items.has(code)) items.set(code, it); }
       stale = items.size === before ? stale + 1 : 0;
-      const posts = [...items.values()].map(toFeedPost).filter((p): p is FeedPost => !!p);
+      const posts = markPinned([...items.values()].map(toFeedPost).filter((p): p is FeedPost => !!p));
       const oldest = oldestOf(posts);
       if (oldest && oldest < since) break;
       // sem login, o Instagram corta a grade com uma janela de entrar
@@ -102,7 +102,7 @@ async function readNow(handleRaw: string, since: string): Promise<FeedSnapshot> 
       await page.evaluate(() => window.scrollBy(0, Math.round(window.innerHeight * 0.9)));
       await sleep(1600);
     }
-    const posts = [...items.values()].map(toFeedPost).filter((p): p is FeedPost => !!p);
+    const posts = markPinned([...items.values()].map(toFeedPost).filter((p): p is FeedPost => !!p));
     if (!posts.length) {
       const missing = await page.evaluate(() => /isn't available|não está disponível|Página não encontrada|Sorry, this page/i.test(document.body.innerText));
       const snap: FeedSnapshot = { handle, readAt, posts: prev?.posts ?? [], oldest: prev?.oldest ?? null, needsLogin: keepOpen,
@@ -129,8 +129,14 @@ async function readNow(handleRaw: string, since: string): Promise<FeedSnapshot> 
         p.hash = await hashBuffer(buf);
       } catch { p.thumb = null; }
     }
-    const snap: FeedSnapshot = { handle, readAt, posts: posts.sort((a, b) => b.date.localeCompare(a.date)), oldest: oldestOf(posts), needsLogin: false, error: null };
-    if (keepOpen) snap.error = 'Leitura parcial: o Instagram pediu login. Entre na janela do Chrome e leia de novo para pegar o mês inteiro.';
+    // sem login o Instagram para em 12 posts e não carrega mais (às vezes sem mostrar o formulário de entrar)
+    const reached = (oldestOf(posts) ?? '9999') <= since;
+    if (!reached && !keepOpen) {
+      const loginLink = await page.evaluate(() => !!document.querySelector('a[href*="/accounts/login"]')).catch(() => false);
+      if (loginLink || posts.length <= 12) keepOpen = true;
+    }
+    const snap: FeedSnapshot = { handle, readAt, posts: posts.sort((a, b) => b.date.localeCompare(a.date)), oldest: oldestOf(posts), needsLogin: keepOpen, error: null };
+    if (keepOpen) snap.error = `Leitura parcial: sem login o Instagram só mostra os ${posts.length} posts mais recentes (até ${oldestOf(posts) ?? '?'}). Entre com a conta da agência na janela do Chrome que ficou aberta (só uma vez; a sessão fica guardada) e leia de novo para conferir os últimos 60 dias.`;
     mkdirSync(FEED_DIR(), { recursive: true });
     writeFileSync(snapFile(handle), JSON.stringify(snap, null, 1));
     return snap;

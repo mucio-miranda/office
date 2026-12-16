@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { parseFeedName } from './names.ts';
 import { type DriveFile, type FeedPost, type FeedSnapshot, clientReport, groupFiles, hamming, squadReport, themeDateConflict, whatsappText } from './core.ts';
 import { addDays, easter, holidayOf, workdays, workdaysSince } from './workdays.ts';
-import { altDate, brDay, cleanHandle, shortcodeDate, toFeedPost } from './instagram.ts';
+import { altDate, brDay, cleanHandle, markPinned, oldestOf, shortcodeDate, toFeedPost } from './instagram.ts';
 
 const ctx = { year: 2026, month: 12 };
 const pick = (f: string) => { const p = parseFeedName(f, ctx); return p && [p.number, p.date, p.format, p.slide, p.variant, p.cover, p.posted, p.theme]; };
@@ -233,4 +233,15 @@ test('14/12/2026 · squad: dias vazios até 08/01, total que falta e texto para 
   const text = whatsappText('Giovana & Múcio', sq);
   assert.match(text, /\*Conferência de feed · Giovana & Múcio\*/);
   assert.match(text, new RegExp(`Faltam ${sq.missing} posts para fechar a meta de 08/01`));
+});
+
+test('instagram: fixado reconhecido pela posição quando o ícone não vem (@catundana, 16/12/2026)', () => {
+  const post = (code: string, date: string): FeedPost => ({ code, url: '', format: 'estatico', date, approx: false, pinned: false, thumb: null, alt: '' });
+  // grade real: 3 fixados de 18/11 no começo, depois os de dezembro do mais novo para o mais velho
+  const grid = markPinned([post('a', '2026-11-18'), post('b', '2026-11-18'), post('c', '2026-11-18'), post('d', '2026-12-15'), post('e', '2026-12-14'), post('f', '2026-12-08')]);
+  assert.deepEqual(grid.map((p) => p.pinned), [true, true, true, false, false, false]);
+  assert.equal(oldestOf(grid), '2026-12-08');
+  // sem fixados, nada muda
+  const plain = markPinned([post('x', '2026-12-15'), post('y', '2026-12-15'), post('z', '2026-12-10')]);
+  assert.deepEqual(plain.map((p) => p.pinned), [false, false, false]);
 });

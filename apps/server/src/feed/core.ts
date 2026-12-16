@@ -126,6 +126,8 @@ export function groupFiles(files: DriveFile[]): Piece[] {
 // ---------- cruzar com o feed ----------
 
 export const MATCH_DISTANCE = 12;
+/** Mover sozinho para POSTADOS pede mais certeza que mostrar "no ar" (nos testes reais: postado 0–7, não postado 14+). */
+export const AUTO_MOVE_DISTANCE = 8;
 
 export function hamming(a: string, b: string) {
   let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`), n = 0;

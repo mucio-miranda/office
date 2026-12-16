@@ -58,6 +58,18 @@ export function toFeedPost(raw: RawGridItem): FeedPost | null {
   };
 }
 
+/**
+ * Fixados pela posição: o Instagram põe os fixados (até 3) no começo da grade, fora da ordem de data. Um dos 3 primeiros
+ * que é mais antigo que algum post que vem depois dele na grade só pode ser fixado. O ícone nem sempre vem no DOM, e sem
+ * isso a leitura achava que já tinha chegado aos posts antigos e parava de rolar cedo demais. `posts` na ordem da grade.
+ */
+export function markPinned(posts: FeedPost[]): FeedPost[] {
+  posts.slice(0, 3).forEach((p, i) => {
+    if (!p.pinned && posts.slice(i + 1).some((q) => q.date > p.date)) p.pinned = true;
+  });
+  return posts;
+}
+
 /** O mais antigo dos posts lidos, fora os fixados (antes dele, nada foi conferido). */
 export const oldestOf = (posts: FeedPost[]) => posts.filter((p) => !p.pinned).map((p) => p.date).sort()[0] ?? null;
 

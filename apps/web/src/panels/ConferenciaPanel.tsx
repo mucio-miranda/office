@@ -110,8 +110,10 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
       if (!c.handle) continue;
       setReading(c.name);
       try {
-        const r = await api<{ posts: number; error: string | null }>(`/api/offices/${office.id}/conferencia/feed`, { body: { pasta: c.pasta, de: from } });
+        const r = await api<{ posts: number; error: string | null; moved?: { files: number; pieces: string[]; error?: string } }>(`/api/offices/${office.id}/conferencia/feed`, { body: { pasta: c.pasta, de: from } });
         if (r.error) notify(`${c.name}: ${r.error}`);
+        if (r.moved?.files) notify(`${c.name}: ${r.moved.pieces.length} peça${r.moved.pieces.length === 1 ? '' : 's'} já no feed foi para POSTADOS (${r.moved.pieces.join(', ')}). Dá para desfazer pelo registro de movimentações.`);
+        if (r.moved?.error) notify(`${c.name}: não movi para POSTADOS (${r.moved.error})`);
       } catch (e) { notify(`${c.name}: ${(e as Error).message}`); }
     }
     setReading(null);
@@ -463,7 +465,7 @@ function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrgan
                 <div className="small">{STATE_LABEL[x.state]}{x.feed && <> · no feed em {br(x.feed.date)}{x.feed.approx ? ' (aprox.)' : ''} <a href={x.feed.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></>}{x.suggested && <> · sugestão: {br(x.suggested)}</>}</div>
                 <div className="small"><PathLink p={x.piece.files[0]} /></div>
                 {can && <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                  {x.state === 'publicado' && x.piece.kind !== 'postado' && <button className="small" onClick={() => onSimulate({ tipo: 'postado', files: x.piece.files })}><FolderOpen size={12} /> Mover para POSTADOS</button>}
+                  {x.state === 'publicado' && x.piece.kind === 'raiz' && <button className="small" onClick={() => onSimulate({ tipo: 'postado', files: x.piece.files })}><FolderOpen size={12} /> Mover para POSTADOS</button>}
                   {x.state === 'estoque' && x.piece.kind === 'raiz' && <button className="small ghost" title="Só se você confirmou que saiu e a leitura não achou" onClick={() => onSimulate({ tipo: 'postado', files: x.piece.files })}>Marcar como postado</button>}
                 </div>}
               </div>
