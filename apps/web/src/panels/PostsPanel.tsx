@@ -45,12 +45,18 @@ const when = (it: Pick<Item, 'date' | 'time'>) => {
 /** A imagem que representa a peça: a primeira imagem; num reels, a capa (ou o próprio vídeo). */
 const coverOf = (files: string[]) => files.find((f) => IMG.test(f)) ?? files.find((f) => VID.test(f));
 
-export function PostsPanel() {
+/**
+ * `embedded`: dentro da página Conteúdo do mês, que já escolhe o mês e o squad. Sem cabeçalho de mês, sem o calendário
+ * próprio (o calendário é a grade da página) e sem a conferência por IA (quem diz o que saiu é a leitura do feed).
+ */
+export function PostsPanel({ embedded = false, month: fixedMonth, clientIds }: { embedded?: boolean; month?: string; clientIds?: string[] } = {}) {
   const { office, clients, notify } = useStore();
   const posts = useStore((s) => s.posts);
-  const [month, setMonth] = useState(() => ym(new Date()));
-  const [tab, setTab] = usePersisted<string>('office.posts.tab', 'pronto');
-  const [only, setOnly] = usePersisted<string>('office.posts.cliente', '');
+  const [ownMonth, setMonth] = useState(() => ym(new Date()));
+  const month = fixedMonth ?? ownMonth;
+  const [savedTab, setTab] = usePersisted<string>('office.posts.tab', 'pronto');
+  const tab = embedded && savedTab === 'calendario' ? 'pronto' : savedTab;
+  const [only, setOnly] = usePersisted<string>(embedded ? 'office.conteudo.cliente' : 'office.posts.cliente', '');
   const [items, setItems] = useState<Item[] | null>(null);
   const [err, setErr] = useState('');
   const [sq, setSq] = useState<SquadInfo>({ squads: [], byClient: {} });
@@ -60,7 +66,7 @@ export function PostsPanel() {
   const [calView, setCalView] = usePersisted<string>('office.posts.calview', 'semana');
   const [weekStart, setWeekStart] = useState(() => weekOf(new Date()));
   const worker = canWork(office?.role);
-  const onCalendar = tab === 'calendario';
+  const onCalendar = !embedded && tab === 'calendario';
   const weekly = onCalendar && calView === 'semana';
 
   // a semana pode cruzar dois meses: lê os dois
@@ -68,7 +74,7 @@ export function PostsPanel() {
   const load = () => {
     Promise.all(months.map((m) => {
       const q = new URLSearchParams({ mes: m });
-      if (only && !only.startsWith('squad:')) q.set('cliente', only);
+      if (only && !only.startsWith('squad:') && (!clientIds || clientIds.includes(only))) q.set('cliente', only);
       return api<Item[]>(`/api/offices/${office!.id}/agenda?${q}`);
     })).then((rs) => {
       const seen = new Set<string>();
@@ -82,7 +88,7 @@ export function PostsPanel() {
   useEffect(() => { api<SquadInfo>(`/api/offices/${office!.id}/squads`).then(setSq).catch(() => {}); }, [office]);
   useEffect(() => { if (open && items) setOpen(items.find((i) => i.key === open.key) ?? null); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const inScope = (items ?? []).filter((i) => !only.startsWith('squad:') || sq.byClient[i.clientId] === only.slice(6));
+  const inScope = (items ?? []).filter((i) => (!clientIds || clientIds.includes(i.clientId)) && (embedded ? !only || only === i.clientId || !clientIds?.includes(only) : !only.startsWith('squad:') || sq.byClient[i.clientId] === only.slice(6)));
   const counts = Object.fromEntries(TABS.map((t) => [t.id, t.id === 'todos' ? inScope.length : inScope.filter((i) => i.state === t.id).length]));
   const shown = onCalendar ? [] : inScope.filter((i) => tab === 'todos' || i.state === tab);
   const groups = useMemo(() => {
@@ -129,7 +135,16 @@ export function PostsPanel() {
   };
 
   return (
-    <div className="posts-page">
+    <div className={`posts-page ${embedded ? 'embedded' : ''}`}>
+      {embedded ? (
+        <header className="posts-head">
+          <p className="muted small">Peças prontas na pasta do mês no Drive. Agende com dia e hora; quando a arte aparece no feed lido, ela vira "no ar" na Visão geral. Marcar postado à mão serve para quando a leitura não alcança.</p>
+          <select className="small" value={clientIds && !clientIds.includes(only) ? '' : only} onChange={(e) => setOnly(e.target.value)} aria-label="Cliente">
+            <option value="">Todos os clientes do squad</option>
+            {clients.filter((c) => !clientIds || clientIds.includes(c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </header>
+      ) : (
       <header className="posts-head">
         <div className="row gap">
           <button className="icon" onClick={() => shift(-1)} aria-label={weekly ? 'Semana anterior' : 'Mês anterior'}><ChevronLeft size={16} /></button>
@@ -146,6 +161,7 @@ export function PostsPanel() {
         </select>
         </div>
       </header>
+      )}
       {confirmCheck && (
         <div className="approval">
           <span>Conferir no Instagram {toCheck.length === 1 ? `o perfil de ${clients.find((c) => c.id === toCheck[0])?.name ?? 'um cliente'}` : `${toCheck.length} clientes`}? O funcionário abre cada perfil no Chrome (só leitura), compara com as peças de {monthLabel} e marca as que já foram ao ar, movendo os arquivos para POSTADOS.</span>
@@ -160,9 +176,9 @@ export function PostsPanel() {
             {t.label} <span className="count">{counts[t.id] ?? 0}</span>
           </button>
         ))}
-        <button role="tab" aria-selected={onCalendar} className={`posts-tab-cal ${onCalendar ? 'on' : ''}`} onClick={() => setTab('calendario')}>
+        {!embedded && <button role="tab" aria-selected={onCalendar} className={`posts-tab-cal ${onCalendar ? 'on' : ''}`} onClick={() => setTab('calendario')}>
           <CalendarDays size={13} /> Calendário
-        </button>
+        </button>}
         {onCalendar && (
           <div className="seg posts-calview" role="group" aria-label="Ver por">
             <button className={calView === 'semana' ? 'on' : ''} onClick={() => { setCalView('semana'); setWeekStart(weekOf(ym(new Date()) === month ? new Date() : new Date(`${month}-01T12:00`))); }}>Semana</button>

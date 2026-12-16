@@ -6,9 +6,7 @@ import { Mesa } from './Mesa';
 import { Moodboard } from './Moodboard';
 import { Clients } from './Clients';
 import { CalendarPanel } from './CalendarPanel';
-import { PostsPanel } from './PostsPanel';
 import { PersonChat } from './PersonChat';
-import { MonthPanel } from './MonthPanel';
 import { ConferenciaPanel } from './ConferenciaPanel';
 import { Finance } from './Finance';
 import { AgentPanel } from './AgentPanel';
@@ -24,10 +22,10 @@ export const PAGE_TITLE = {
   clientes: 'Clientes',
   demandas: 'Demandas',
   calendario: 'Calendário',
-  posts: 'Posts',
+  posts: 'Conteúdo do mês',
   pessoa: 'Conversa',
-  mes: 'Gestão do mês',
-  conferencia: 'Conferência de feed',
+  mes: 'Conteúdo do mês',
+  conferencia: 'Conteúdo do mês',
   financeiro: 'Financeiro',
   video: 'Estúdio de vídeo',
   agente: 'Funcionário',
@@ -37,7 +35,7 @@ export const PAGE_TITLE = {
   cerebro: 'Cérebro',
 } as const;
 
-const FLUSH = new Set<PanelId>(['conferencia', 'pessoa', 'agente', 'video', 'arquivo', 'moodboard', 'cerebro']);
+const FLUSH = new Set<PanelId>(['pessoa', 'agente', 'video', 'arquivo', 'moodboard', 'cerebro']);
 /**
  * Telas pesadas que não ficam montadas por trás (recarregam ao voltar). O Estúdio de vídeo ficava aqui, mas voltava ao
  * início a cada troca de aba e perdia o acompanhamento do Export: agora fica vivo e pausa o que toca ao sair da aba.
@@ -55,9 +53,9 @@ function Page({ panel }: { panel: PanelId }) {
     case 'clientes': return <Clients />;
     case 'demandas': return <Demands />;
     case 'calendario': return <CalendarPanel />;
-    case 'posts': return <PostsPanel />;
+    case 'posts': return <ConferenciaPanel initialTab="postar" />;
     case 'pessoa': return <PersonChat />;
-    case 'mes': return <MonthPanel />;
+    case 'mes': return <ConferenciaPanel initialTab="geral" />;
     case 'conferencia': return <ConferenciaPanel />;
     case 'financeiro': return <Finance />;
     case 'agente': return <AgentPanel />;

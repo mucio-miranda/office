@@ -5,7 +5,7 @@ import {
   Activity, Bot, Box, Calendar, ChevronsUpDown, Clapperboard, CircleDollarSign, KanbanSquare, Menu, Search, Users, Hand, Clock, Keyboard, Circle,
   LocateFixed, Navigation, RotateCcw, RotateCw, ChevronUp, ChevronDown, Map as MapIcon, Minus, Armchair, Compass, Palette as PaletteIcon,
   Paintbrush, Briefcase, Archive as ArchiveIcon, Inbox, SwatchBook,
-  Brain, Tag, Plus, PanelLeftClose, PanelLeftOpen, ListChecks, CalendarCheck, Download, Send,
+  Brain, Tag, Plus, PanelLeftClose, PanelLeftOpen, CalendarCheck, Download,
 } from 'lucide-react';
 import { usePersisted } from './lib/persisted';
 import { useStore, type PanelId } from './lib/store';
@@ -39,9 +39,7 @@ const NAV: { id: NavId; icon: typeof Box; label: string; key: string }[] = [
   { id: 'arquivo', icon: ArchiveIcon, label: 'Arquivo', key: 'J' },
   { id: 'demandas', icon: KanbanSquare, label: 'Demandas', key: 'B' },
   { id: 'calendario', icon: Calendar, label: 'Calendário', key: 'C' },
-  { id: 'posts', icon: Send, label: 'Posts', key: 'P' },
-  { id: 'mes', icon: ListChecks, label: 'Gestão do mês', key: 'M' },
-  { id: 'conferencia', icon: CalendarCheck, label: 'Conferência de feed', key: 'R' },
+  { id: 'conferencia', icon: CalendarCheck, label: 'Conteúdo do mês', key: 'R' },
   { id: 'financeiro', icon: CircleDollarSign, label: 'Financeiro', key: 'F' },
   { id: 'video', icon: Clapperboard, label: 'Estúdio de vídeo', key: 'V' },
   { id: 'equipe', icon: Users, label: 'Equipe', key: 'G' },

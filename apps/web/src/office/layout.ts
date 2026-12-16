@@ -392,7 +392,7 @@ export const ROLE_PANEL: Record<string, { panel: PanelId; label: string }> = {
   gerente: { panel: 'financeiro', label: 'Financeiro' },
   'editor-de-video': { panel: 'video', label: 'Estúdio de vídeo' },
   designer: { panel: 'moodboard', label: 'Moodboards' },
-  copywriter: { panel: 'posts', label: 'Posts' },
+  copywriter: { panel: 'conferencia', label: 'Conteúdo do mês' },
 };
 /** Função de um funcionário contratado: o modelo de onde ele veio (o slug começa pelo do modelo). */
 export const roleOf = (a: { slug: string }) => ROLE_PANEL[a.slug] ?? Object.entries(ROLE_PANEL).find(([k]) => a.slug.startsWith(`${k}-`))?.[1];

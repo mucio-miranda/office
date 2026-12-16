@@ -27,7 +27,7 @@ const base = (f: string) => f.split(/[\\/]/).pop() ?? f;
 const thumbUrl = (officeId: string, file: string, w = 240) => `/api/offices/${officeId}/thumb?w=${w}&path=${encodeURIComponent(file)}`;
 
 /** O que o número automático diz sobre a etapa, para mostrar ao lado do estado marcado à mão. */
-function autoText(step: MonthStep, r: MonthRow) {
+export function autoText(step: MonthStep, r: MonthRow) {
   const a = r.auto;
   if (step === 'ensaio') return a.fotosEnsaio ? `${a.fotosEnsaio} fotos` : '';
   if (step === 'feito') return a.posts ? `${a.feitos}/${a.posts} posts` : a.pecas ? `${a.pecas} peças na pasta` : '';
@@ -35,12 +35,35 @@ function autoText(step: MonthStep, r: MonthRow) {
   return a.posts ? `${a.programados}/${a.posts}${a.postados ? ` · ${a.postados} no ar` : ''}` : '';
 }
 /** Sugestão quando ninguém marcou ainda: tudo do mês feito/aprovado/programado vira "ok" sugerido. */
-function suggested(step: MonthStep, r: MonthRow): CheckState | null {
+export function suggested(step: MonthStep, r: MonthRow): CheckState | null {
   const a = r.auto;
   if (step === 'ensaio') return a.fotosEnsaio ? 'ok' : null;
   if (!a.posts) return null;
   const n = step === 'feito' ? a.feitos : step === 'aprovado' ? a.aprovados : a.programados;
   return n >= a.posts ? 'ok' : n > 0 ? 'andamento' : null;
+}
+
+/** Pílula de uma etapa do mês: clique avança o estado (pendente → em andamento → ok → não se aplica). */
+export function StepPill({ r, step, mes, can, notify, showAuto = true }: { r: MonthRow; step: MonthStep; mes: string; can: boolean; notify: (t: string) => void; showAuto?: boolean }) {
+  const { office } = useStore();
+  const c = r.month.checks[step];
+  const sug = !c ? suggested(step, r) : null;
+  const st: CheckState = c?.state ?? sug ?? 'pendente';
+  const set = async (state: CheckState) => {
+    if (!office || !can) return;
+    try { await api(`/api/offices/${office.id}/clients/${r.client.id}/mes/${mes}`, { method: 'PUT', body: { step, state } }); }
+    catch (e) { notify((e as Error).message); }
+  };
+  return (
+    <span className="step-pill-wrap">
+      <button
+        className={`check-pill ${c ? '' : 'sug'}`} style={{ '--c': COLOR[st] } as React.CSSProperties} disabled={!can}
+        title={c ? `${CHECK_STATE_LABEL[st]}${c.note ? ` · ${c.note}` : ''}. Clique para avançar.` : sug ? 'Sugestão automática: clique para confirmar' : 'Clique para avançar (pendente → em andamento → ok → não se aplica)'}
+        onClick={(e) => { e.stopPropagation(); set(c ? NEXT[st] : (sug ?? 'andamento')); }}
+      ><i />{CHECK_STATE_LABEL[st]}</button>
+      {showAuto && <small className="muted">{autoText(step, r)}{c?.note ? ` · ${c.note}` : ''}</small>}
+    </span>
+  );
 }
 
 export function MonthPanel() {
@@ -133,7 +156,7 @@ export function MonthPanel() {
 
 interface PiecesData { dir: string | null; exists: boolean; pieces: MonthPiece[]; posts: ContentPost[]; postDays: number[]; plan: { plan: RenamePlan[]; skipped: string[] } }
 
-function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: MonthRow; mes: string; label: string; onBack: () => void; onShift: (n: number) => void }) {
+export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: MonthRow; mes: string; label: string; onBack: () => void; onShift: (n: number) => void }) {
   const { office, monthsRev, notify } = useStore();
   const [d, setD] = useState<PiecesData | null>(null);
   const [drag, setDrag] = useState<MonthPiece | null>(null);
