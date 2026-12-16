@@ -105,7 +105,10 @@ export function monthDir(office: Office, client: Client, month: string) {
 export const POSTED_DIR = /^POSTAD[OA]S?$/i;
 /** A pasta de postados que já existe dentro de `dir` (para não criar uma segunda ao lado); se não há, POSTADOS. */
 export function postedDirIn(dir: string) {
-  return path.join(dir, dirsIn(dir).find((d) => POSTED_DIR.test(d)) ?? 'POSTADOS');
+  // se houver mais de uma (Postado e POSTADOS), a que já tem arquivos
+  const count = (d: string) => { try { return readdirSync(path.join(dir, d)).filter((f) => f !== 'desktop.ini').length; } catch { return 0; } };
+  const found = dirsIn(dir).filter((d) => POSTED_DIR.test(d)).sort((a, b) => count(b) - count(a));
+  return path.join(dir, found[0] ?? 'POSTADOS');
 }
 
 /** Os arquivos de mídia que contam como peças: raiz do mês, POSTADOS e a pasta de vídeos (com o POSTADOS dela). */
