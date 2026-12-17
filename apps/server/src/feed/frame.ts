@@ -129,22 +129,26 @@ export function frameMatch(piece: Gray, post: Gray) {
   return frameScore(piece, post, 64, 0.05);
 }
 
-// ---------- cache em disco (por arquivo, tamanho, data e post) ----------
+// ---------- cache em disco (por tamanho e data do arquivo, e post) ----------
+// O caminho fica de fora: renomear ou mover para POSTADOS não muda a imagem, e refazer as contas custava até 50 s por cliente.
 
 const CACHE_FILE = () => path.join(config.dataDir, 'feed', 'frames.json');
 let cache: Record<string, number> | null = null;
 let dirty = false;
 const loadCache = () => {
   if (cache) return cache;
-  try { cache = JSON.parse(readFileSync(CACHE_FILE(), 'utf8')); } catch { cache = {}; }
-  return cache!;
+  let saved: Record<string, number> = {};
+  try { saved = JSON.parse(readFileSync(CACHE_FILE(), 'utf8')); } catch { /* começa vazio */ }
+  // as chaves antigas começavam pelo caminho do arquivo
+  cache = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k.split('|').slice(-3).join('|'), v]));
+  return cache;
 };
 function saveCache() {
   if (!dirty || !cache) return;
   try { mkdirSync(path.dirname(CACHE_FILE()), { recursive: true }); writeFileSync(CACHE_FILE(), JSON.stringify(cache)); dirty = false; } catch { /* recalcula */ }
 }
 const fileKey = (file: string) => {
-  try { const st = statSync(file); return `${path.resolve(file).toLowerCase()}|${st.size}|${Math.round(st.mtimeMs)}`; } catch { return null; }
+  try { const st = statSync(file); return `${st.size}|${Math.round(st.mtimeMs)}`; } catch { return null; }
 };
 
 const video = (f: string) => /\.(mp4|mov|m4v|webm)$/i.test(f);
@@ -173,6 +177,8 @@ export async function framePairs(files: string[], posts: { code: string; thumb: 
         const pg = postGray.get(p.code);
         if (!pg) continue;
         score = Math.round(frameMatch(pieceGray, pg) * 1000) / 1000;
+        // a conta é pesada: deixa o servidor atender os outros pedidos entre um par e outro
+        await new Promise((r) => setImmediate(r));
         c[k] = score; dirty = true;
       }
       if (score >= FRAME_MATCH) (out[f] ??= {})[p.code] = score >= FRAME_AUTO_MOVE ? 6 : 11;

@@ -133,14 +133,17 @@ Quem quiser endurecer o binário pode desligá-lo e apontar `OFFICE_RENDER_CMD` 
   lâminas em peças pelo nome (`NN[_postado][ - LL] Formato – Tema`, desde 12/12/2026; os antigos `NN[_postado] AAAA-MM-DD Formato – Tema – LL`, o da entrega antiga da Mesa e `Reels – …`) e liga cada peça
   ao `content_posts` que tem os mesmos arquivos. Arrastar para um dia cria ou move o post.
 - **O nome acompanha o calendário** (`clients/order.ts` monta o plano, função pura; `clients/reorder.ts` executa): mudar o dia
-  (`/mover`, ou agendar em Para postar) salva a data e troca o `NN` só de quem mudou de posição; `/ordenar` ("Organizar nomes",
+  (`/mover`, ou agendar em Para postar) salva a data, põe o dia no nome e troca o `NN` só de quem mudou de posição; `/ordenar` ("Organizar nomes",
   com `previa`) passa a pasta do mês inteira para o padrão. A ordem é a que a página mostra (dia escolhido ou sugerido, por
   `feed/report.ts`). O que já foi ao ar mantém o número, e o resto vem depois dele; feed e reels têm numerações separadas.
-  Data que só existia no nome vira post no calendário. Uma mudança por vez por cliente.
+  O nome é `NN AAAA-MM-DD - LL Formato – Tema`, com o dia marcado no calendário (pedido do dono, 17/12/2026). Com `/ordenar`,
+  a peça que só tinha sugestão de dia, ou data só no nome, fica marcada nele: sugestão anda sozinha e o nome ficaria
+  mentindo. Mudar o dia pelo Calendário do Office também acerta o nome (`followSave`). Uma mudança por vez por cliente.
 - `/carrossel` junta peças; com `principal`, a primeira é o post clicado (botão "+"): ficam o dia, o número e o tema dela, e os
   posts das outras são cancelados.
 - `runRenames` troca em duas fases (nome temporário e depois o final) e nunca sobrescreve. Cada ação grava uma linha em
-  `folder_renames` (nomes e campos dos posts) e `/renomeacoes/:id/desfazer` devolve os dois.
+  `folder_renames` (nomes e campos dos posts) e `/renomeacoes/:id/desfazer` devolve os dois. O cache de enquadramento
+  (`feed/frame.ts`) e o de miniaturas não usam o caminho na chave: senão cada troca de nome refaz a conta de todas as peças.
 - Miniaturas: `/thumb?path=&w=` gera JPEG com o ffmpeg em `data/thumbs` (chave: caminho, tamanho e data do arquivo).
 
 ## Conversa do cliente

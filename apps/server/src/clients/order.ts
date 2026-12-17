@@ -6,7 +6,8 @@ import { parseFeedName, themeKey } from '../feed/names.ts';
 import { parseName, squadName } from './month.ts';
 
 /**
- * A ordem do calendário nos nomes dos arquivos: `NN` é a ordem de postagem (skills fluxo-trabalho e organizar-pasta).
+ * A ordem e o dia do calendário nos nomes dos arquivos: `NN AAAA-MM-DD - LL Formato – Tema` (skills fluxo-trabalho e
+ * organizar-pasta), com `NN` = ordem de postagem. O dia só entra no nome se estiver marcado no calendário.
  * O que ainda não foi ao ar é numerado pela data em que aparece no calendário, sempre depois do último número já
  * postado, reaproveitando os números que a pasta já usa. O que já foi ao ar não muda. Feed e reels têm numerações
  * separadas, e cada pasta do mês tem a sua. Só monta o plano: quem renomeia é `runRenames`.
@@ -29,6 +30,8 @@ export interface OrderPiece {
   date: string | null;
   /** O dia foi escolhido por alguém (não é só sugestão). */
   chosen: boolean;
+  /** O dia escolhido é o que aparece no calendário (dia escolhido que já passou volta a ser só sugestão). */
+  fixed?: boolean;
   /** Já foi ao ar: o número não muda. */
   live: boolean;
 }
@@ -42,46 +45,60 @@ const sameUnit = (u: OrderPiece, p: OrderPiece) => {
   return p.number == null ? a === b : b.startsWith(a);
 };
 
+/** `p` é uma versão ("so foto") da peça `main`: anda com ela e não é outro post. */
+export const isVersionOf = (main: { number: number | null; theme: string }, p: { number: number | null; theme: string }) =>
+  p.number != null && p.number === main.number && p.theme.length > main.theme.length && versionless(p.theme).startsWith(versionless(main.theme));
+
 const nn = (n: number) => String(n).padStart(2, '0');
 
-/** Troca só o número do começo do nome (versões "sem logo", "so foto": o resto do nome diz o que é o arquivo). */
-export function renumber(file: string, number: number, dropDate: boolean) {
+/**
+ * Troca só o número e o dia do começo do nome (versões "sem logo", "so foto": o resto do nome diz o que é o arquivo).
+ * `date`: o dia novo, `null` tira o dia, `undefined` deixa o que está.
+ */
+export function renumber(file: string, number: number, date?: string | null) {
   const ext = path.extname(file);
   const stem = path.basename(file, ext);
   // `01 – 2027-01-04 Carrossel`: o travessão separava número e data, e não sobra nada para separar
   const rest = stem.replace(/^\d{1,3}(?=[\s–_-])/, '').replace(/^\s*[–-]\s*(?=\d{4}-\d{2}-\d{2}\s)/, ' ').replace(/^(Reels?)\s+\d{1,3}(?=\s*[–-])/i, '$1');
-  const clean = dropDate ? rest.replace(/^\s*\d{4}-\d{2}-\d{2}\s+(?:[–-]\s+)?/, ' ') : rest;
-  return `${nn(number)}${/^\s/.test(clean) ? '' : ' '}${clean}${ext}`;
+  const clean = date === undefined ? rest : rest
+    .replace(/^(\s*-\s*\d{1,2})\s*-\s*\d{4}-\d{2}-\d{2}(?=\s)/, '$1')
+    // o traço da lâmina (`2027-01-04 - 02 Carrossel`) fica; o que só separava a data sai
+    .replace(/^\s*\d{4}-\d{2}-\d{2}(?:(?=\s+-\s+\d{1,2}\s)|\s+(?:[–-]\s+)?)/, (m) => (/\s$/.test(m) ? ' ' : ''));
+  return `${nn(number)}${date ? ` ${date}` : ''}${/^\s/.test(clean) ? '' : ' '}${clean}${ext}`;
 }
 
-/** Os nomes novos dos arquivos de uma peça com o número `number`, na ordem de `p.files`. */
-function namesOf(p: OrderPiece, number: number) {
+/** Os nomes novos dos arquivos de uma peça com o número `number` e o dia `date` (como em `renumber`), na ordem de `p.files`. */
+function namesOf(p: OrderPiece, number: number, date: string | null | undefined) {
   const metas = p.files.map((f) => ({ f, p: parseFeedName(f), std: parseName(f) }));
-  const prefix = () => metas.map((m) => renumber(m.f, number, p.chosen));
+  const prefix = () => metas.map((m) => renumber(m.f, number, date));
   // a data que só existe no nome (ninguém pôs no calendário) não pode sumir
-  if (p.keepName || metas.some((m) => m.p?.variant || (m.p?.date && !p.chosen))) return prefix();
+  if (p.keepName || metas.some((m) => m.p?.variant || (m.p?.date && date === undefined))) return prefix();
   // o tema como está escrito no nome, se ele já segue o padrão (o leitor da conferência troca "-" por "–")
   const written = metas[0].std?.theme;
   const theme = written && themeKey(written) === themeKey(p.theme) ? written : p.theme;
   if (p.format === 'reels') {
-    const names = metas.map((m) => squadName({ number, format: 'reels', theme }, 0, 1, path.extname(m.f)));
+    const names = metas.map((m) => squadName({ number, date, format: 'reels', theme }, 0, 1, path.extname(m.f)));
     return new Set(names.map((n) => n.toLowerCase())).size === names.length ? names : prefix();
   }
   // a lâmina continua com o número dela (se falta a 03, a 04 não vira 03)
   const slide = metas.map((m) => Number(m.p?.slide ?? m.std?.slide ?? NaN));
   const own = slide.every((n) => n >= 1) && new Set(slide).size === slide.length;
   const total = p.format === 'carrossel' ? Math.max(2, p.files.length) : p.files.length;
-  return metas.map((m, i) => squadName({ number, format: p.format, theme }, own ? slide[i] - 1 : i, total, path.extname(m.f)));
+  return metas.map((m, i) => squadName({ number, date, format: p.format, theme }, own ? slide[i] - 1 : i, total, path.extname(m.f)));
 }
 
 /**
  * Plano de nomes. `all` (o botão "Organizar nomes"): todas as peças do calendário ganham número e o nome no padrão. Sem
  * `all` (mudou a data de uma peça): só muda o nome da peça mexida (`moved`) e de quem trocou de número por causa dela.
+ * Com `all`, o dia do nome é o que aparece no calendário, e `fix` traz as peças em que ele ainda era só sugestão: quem
+ * aplica marca esse dia no calendário, senão a sugestão anda e o nome fica mentindo.
  */
-export function orderPlan(pieces: OrderPiece[], opts: { all: boolean; moved?: string[]; exists?: (f: string) => boolean }): { plan: RenamePlan[]; skipped: string[] } {
+export function orderPlan(pieces: OrderPiece[], opts: { all: boolean; moved?: string[]; exists?: (f: string) => boolean }): { plan: RenamePlan[]; skipped: string[]; fix: OrderPiece[]; undated: number } {
   const exists = opts.exists ?? existsSync;
   const moved = new Set((opts.moved ?? []).map((f) => f.toLowerCase()));
   const skipped: string[] = [];
+  const fix: OrderPiece[] = [];
+  let undated = 0;
   const entries: (RenamePlan & { unit: number })[] = [];
   let unitId = 0;
 
@@ -112,12 +129,18 @@ export function orderPlan(pieces: OrderPiece[], opts: { all: boolean; moved?: st
 
     units.forEach((unit, i) => {
       const number = pool[i];
-      const touched = opts.all || unit[0].number !== number || unit.some((p) => p.files.some((f) => moved.has(f.toLowerCase())));
+      const set = unit.find((p) => p.fixed && p.date);
+      const shown = set ?? unit.find((p) => p.date);
+      const date = opts.all && shown ? shown.date : set ? set.date : unit.some((p) => p.chosen) ? null : undefined;
+      if (opts.all && !set && shown) fix.push({ ...unit[0], date: shown.date });
+      if (opts.all && !shown) undated++;
+      // o dia do nome não é mais o do calendário (mudou por outra tela)
+      const stale = !!set && unit[0].files.some((f) => { const d = parseFeedName(f)?.date; return !!d && d !== set.date; });
+      const touched = opts.all || stale || unit[0].number !== number || unit.some((p) => p.files.some((f) => moved.has(f.toLowerCase())));
       if (!touched) return;
       const id = unitId++;
-      const chosen = unit.some((p) => p.chosen);
       // a versão ("so foto") mantém o nome dela, só muda o número
-      for (const [v, p] of unit.entries()) namesOf({ ...p, chosen, keepName: p.keepName || v > 0 }, number).forEach((name, j) => {
+      for (const [v, p] of unit.entries()) namesOf({ ...p, keepName: p.keepName || v > 0 }, number, date).forEach((name, j) => {
         const to = path.join(path.dirname(p.files[j]), name);
         if (path.resolve(to) !== path.resolve(p.files[j])) entries.push({ from: p.files[j], to, unit: id });
       });
@@ -136,5 +159,5 @@ export function orderPlan(pieces: OrderPiece[], opts: { all: boolean; moved?: st
     for (const u of units) { const r = bad.find((x) => x.unit === u)!; skipped.push(`${path.basename(r.from)}: ${path.basename(r.to)} já existe`); }
     live = live.filter((r) => !units.has(r.unit));
   }
-  return { plan: live.map(({ from, to }) => ({ from, to })), skipped };
+  return { plan: live.map(({ from, to }) => ({ from, to })), skipped, fix, undated };
 }

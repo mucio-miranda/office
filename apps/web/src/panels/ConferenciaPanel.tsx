@@ -144,7 +144,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   /** Formato da peça no registro de posts do Office. */
   const postFormat = (f: string | null) => (f === 'carrossel' ? 'carrossel' : f === 'reels' || f === 'stopmotion' ? 'reels' : f === 'story' ? 'story' : 'estatico');
   const moveItem = (piece: Piece, date: string) => ({ files: piece.files, date, format: postFormat(piece.format), theme: piece.theme });
-  /** Arrastar para outro dia: a peça fica com a data escolhida; se lá havia outra sugestão (uma só), as duas trocam de dia. O NN dos arquivos acompanha. */
+  /** Arrastar para outro dia: a peça fica com a data escolhida; se lá havia outra sugestão (uma só), as duas trocam de dia. A ordem e o dia no nome dos arquivos acompanham. */
   const dropOn = async (c: ClientRep, day: string) => {
     const dg = drag;
     setDrag(null); setOver(null);
@@ -351,7 +351,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <span><i className="sw st-sugerido" /> Pronto no Drive, encaixado aqui como sugestão (*)</span>
               <span><i className="sw st-vazio" /> Dia útil vazio: falta post</span>
               <span><i className="sw st-perdido" /> Passou sem post</span>
-              <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida. O número no nome do arquivo acompanha a ordem; o botão Organizar nomes acerta a pasta inteira.</span>
+              <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida. A ordem e o dia no nome do arquivo acompanham; o botão Organizar nomes acerta a pasta inteira.</span>
             </div>
             <div className="conf-grid-wrap">
               <table className="conf-grid" style={{ minWidth: 116 + data.clients.length * 152 }}>

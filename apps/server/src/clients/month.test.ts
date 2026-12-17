@@ -59,6 +59,11 @@ test('agrupa as lâminas em peças, marca as postadas e liga ao post do calendá
 test('nome no padrão do squad', () => {
   assert.equal(squadName({ number: 4, format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado Estático – A B teste.png');
   assert.equal(squadName({ number: 3, format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), '03 - 02 Carrossel – Mitos.png');
+  const full = squadName({ number: 3, date: '2026-12-18', format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png');
+  assert.equal(full, '03 2026-12-18 - 02 Carrossel – Mitos.png');
+  assert.deepEqual(parseName(full), { number: 3, posted: false, date: '2026-12-18', format: 'carrossel', theme: 'Mitos', slide: 2 });
+  assert.deepEqual(parseName('05_postado 2026-12-20 - 01 Carrossel – Mitos.png'), { number: 5, posted: true, date: '2026-12-20', format: 'carrossel', theme: 'Mitos', slide: 1 });
+  assert.deepEqual(parseName('05 2026-12-20 Reels – Bastidor – capa.jpg'), { number: 5, posted: false, date: '2026-12-20', format: 'reels', theme: 'Bastidor', slide: 0 });
 });
 
 test('transição NN - LL - data (dezembro de 2026) e reels soltos se ligam ao calendário', () => {

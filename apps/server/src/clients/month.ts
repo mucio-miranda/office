@@ -15,9 +15,10 @@ import { parseFeedName, themeKey } from '../feed/names.ts';
 /**
  * Gestão mensal do squad: a checklist de cada cliente no mês e as peças da pasta do mês ligadas às datas do calendário.
  *
- * A pasta do mês segue o padrão do squad (12/12/2026: ordem primeiro, sem data no nome):
- *   `NN - LL Formato – Tema.ext`  (o que ainda vai ao ar; NN é a ordem de postagem, LL a lâmina, só no carrossel)
- *   `POSTADOS/NN_postado - LL Formato – Tema.ext`
+ * A pasta do mês segue o padrão do squad (17/12/2026: ordem, dia marcado no calendário e lâmina):
+ *   `NN AAAA-MM-DD - LL Formato – Tema.ext`  (o que ainda vai ao ar; NN é a ordem de postagem, LL a lâmina, só no carrossel;
+ *   peça sem dia marcado fica sem a data)
+ *   `POSTADOS/NN_postado AAAA-MM-DD - LL Formato – Tema.ext`
  * Os nomes antigos (`NN AAAA-MM-DD Formato – Tema – LL`, `NN_postado AAAA-MM-DD …`) continuam sendo lidos.
  *   `RESERVAS/`, `DESCARTADAS/`, `ENSAIOS – Mês/` e `VÍDEOS – Mês/` (com `Reels – … .mp4` e a `… – capa.jpg`).
  * A entrega automática da Mesa grava no padrão novo; a de antes de 12/12/2026 (`AAAA-MM-DD Formato – Tema – NN.ext`) também é lida.
@@ -39,6 +40,8 @@ const FORMATS = 'Estático|Estatico|Carrossel|Reels|Reel|Story|Stories|Capa de r
 
 // NN[_postado][ - LL] Formato – Tema (padrão desde 12/12/2026)
 const ORDEM = new RegExp(`^(\\d{1,3})(_postado)?(?:\\s+-\\s+(\\d{1,2}))?\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(\\s+[–-]\\s+capa)?(?:\\s*\\(\\d+\\))?$`, 'i');
+// NN[_postado] AAAA-MM-DD[ - LL] Formato – Tema[ – capa] (padrão desde 17/12/2026; sem LL nem capa, o SQUAD lê igual)
+const DIA = new RegExp(`^(\\d{1,3})(_postado)?\\s+(\\d{4}-\\d{2}-\\d{2})(?:\\s+-\\s+(\\d{1,2}))?\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(\\s+[–-]\\s+capa)?(?:\\s*\\(\\d+\\))?$`, 'i');
 // NN - LL - AAAA-MM-DD Formato – Tema (transição usada em dezembro de 2026)
 const HIBRIDO = new RegExp(`^(\\d{1,3})\\s+-\\s+(\\d{1,2})\\s+-\\s+(\\d{4}-\\d{2}-\\d{2})\\s+(${FORMATS})\\s+[–-]\\s+(.+?)(?:\\s*\\(\\d+\\))?$`, 'i');
 // NN[_postado] [AAAA-MM-DD|sem data] Formato – Tema[ – LL]
@@ -63,6 +66,8 @@ export function parseName(file: string): ParsedName | null {
   const stem = path.basename(file, path.extname(file)).trim();
   let m = stem.match(ORDEM);
   if (m) return { number: Number(m[1]), posted: !!m[2], date: null, format: formatOf(m[4]), theme: m[5].trim(), slide: m[6] ? 0 : m[3] ? Number(m[3]) : null };
+  m = stem.match(DIA);
+  if (m && (m[4] || m[7])) return { number: Number(m[1]), posted: !!m[2], date: m[3], format: formatOf(m[5]), theme: m[6].trim(), slide: m[7] ? 0 : Number(m[4]) };
   m = stem.match(HIBRIDO);
   if (m) return { number: Number(m[1]), posted: false, date: m[3], format: formatOf(m[4]), theme: m[5].trim(), slide: Number(m[2]) };
   m = stem.match(SQUAD);
@@ -75,12 +80,13 @@ export function parseName(file: string): ParsedName | null {
 }
 
 /**
- * Nome padrão do squad para o arquivo `i` de `total` da peça: `NN[_postado][ - LL] Formato – Tema`, sem data. O LL entra
+ * Nome padrão do squad para o arquivo `i` de `total` da peça: `NN[_postado][ AAAA-MM-DD][ - LL] Formato – Tema`. A data é o
+ * dia marcado no calendário do Office (pedido do dono, 17/12/2026: a social media vê o dia no nome). O LL entra
  * no carrossel (mesmo com uma lâmina só, enquanto as outras não chegam) e em peça de vários arquivos; no reels, a imagem
  * é a capa: `NN Reels – Tema – capa`.
  */
-export function squadName(p: { number: number; format: PostFormat; theme: string }, i: number, total: number, ext: string, posted = false) {
-  const nn = String(p.number).padStart(2, '0') + (posted ? '_postado' : '');
+export function squadName(p: { number: number; format: PostFormat; theme: string; date?: string | null }, i: number, total: number, ext: string, posted = false) {
+  const nn = String(p.number).padStart(2, '0') + (posted ? '_postado' : '') + (p.date ? ` ${p.date}` : '');
   const theme = safeName(p.theme).slice(0, 80) || 'Sem tema';
   if (p.format === 'reels') return `${nn} ${FORMAT_NAME.reels} – ${theme}${/\.(mp4|mov)$/i.test(ext) ? '' : ' – capa'}${ext.toLowerCase()}`;
   const ll = total > 1 || p.format === 'carrossel' ? ` - ${String(i + 1).padStart(2, '0')}` : '';
@@ -186,18 +192,23 @@ export function runRenames(plan: RenamePlan[]) {
   const done: RenamePlan[] = [];
   const tmp = plan.map((r) => ({ ...r, tmp: path.join(path.dirname(r.from), `.office-${uid()}${path.extname(r.from)}`) }));
   try {
-    for (const r of tmp) { if (!existsSync(r.from)) throw new Error(`${path.basename(r.from)} não está mais na pasta.`); renameSync(r.from, r.tmp); }
     for (const r of tmp) {
+      if (!existsSync(r.from)) throw new Error(`${path.basename(r.from)} não está mais na pasta.`);
+      // nome livre: vai direto (no Drive cada troca custa); ocupado por outro da lista, espera no nome temporário
+      if (existsSync(r.to)) renameSync(r.from, r.tmp);
+      else { renameSync(r.from, r.to); done.push({ from: r.from, to: r.to }); }
+    }
+    for (const r of tmp) {
+      if (!existsSync(r.tmp)) continue;
       if (existsSync(r.to)) throw new Error(`${path.basename(r.to)} apareceu na pasta durante a troca.`);
       renameSync(r.tmp, r.to);
       done.push({ from: r.from, to: r.to });
     }
   } catch (e) {
     // volta o que já tinha mudado: finais para o nome original, temporários também
-    for (const r of tmp) {
-      if (existsSync(r.to) && done.some((d) => d.to === r.to) && !existsSync(r.from)) renameSync(r.to, r.from);
-      else if (existsSync(r.tmp) && !existsSync(r.from)) renameSync(r.tmp, r.from);
-    }
+    // (em dois passos: numa troca, o nome original de um é o final do outro)
+    for (const r of tmp) if (done.some((d) => d.from === r.from) && existsSync(r.to) && !existsSync(r.tmp)) renameSync(r.to, r.tmp);
+    for (const r of tmp) if (existsSync(r.tmp) && !existsSync(r.from)) renameSync(r.tmp, r.from);
     throw e;
   }
   moveHashes(done);
@@ -260,7 +271,7 @@ export function linkPiece(officeId: string, clientId: string, p: { files: string
 }
 
 /**
- * "Juntar como carrossel": as peças escolhidas viram um carrossel só, `NN - LL Carrossel – Tema`, na ordem em que vieram.
+ * "Juntar como carrossel": as peças escolhidas viram um carrossel só, `NN[ AAAA-MM-DD] - LL Carrossel – Tema`, na ordem em que vieram.
  * O número é o menor que as peças já têm; sem número, o próximo livre do feed. Com `primary`, a primeira peça manda: o
  * número e o dia são os dela, e as outras podem estar no calendário (saem de lá). Só renomeia dentro da pasta de cada
  * arquivo e nunca sobrescreve.
@@ -295,7 +306,8 @@ export function carouselPlan(pieces: MonthPiece[], files: string[], theme: strin
   const numberOf = (p: MonthPiece) => parseFeedName(p.files[0])?.number ?? p.number;
   const own = (primary ? chosen.slice(0, 1) : chosen).map(numberOf).filter((n): n is number => n != null);
   const number = own.length ? Math.min(...own) : Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => numberOf(p) ?? 0)) + 1;
-  const targets = ordered.map((f, i) => path.join(path.dirname(f), squadName({ number, format: 'carrossel', theme: name }, i, ordered.length, path.extname(f), posted)));
+  const date = (postId ? chosen.find((p) => p.postId === postId) : chosen[0])?.date ?? null;
+  const targets = ordered.map((f, i) => path.join(path.dirname(f), squadName({ number, date, format: 'carrossel', theme: name }, i, ordered.length, path.extname(f), posted)));
   const plan = ordered.map((from, i) => ({ from, to: targets[i] })).filter((r) => path.resolve(r.to) !== path.resolve(r.from));
   const froms = new Set(plan.map((r) => lower(r.from)));
   const taken = plan.find((r) => existsSync(r.to) && !froms.has(lower(r.to)));
@@ -446,7 +458,7 @@ export const fileSize = (f: string) => { try { return statSync(f).size; } catch 
 
 /**
  * O nome do arquivo depois de postado, dentro de `POSTADOS/` da mesma pasta (raiz do mês ou pasta de vídeos):
- * `NN - LL …` vira `NN_postado - LL …` (sem data: pedido de 12/12/2026; nome antigo com data mantém a dele), `Reels – Tema` vira
+ * `NN … ` vira `NN_postado …` (a data que o nome já tem fica), `Reels – Tema` vira
  * `Reels – postado AAAA-MM-DD – Tema`, e o resto mantém o nome.
  */
 export function postedName(file: string, date: string) {

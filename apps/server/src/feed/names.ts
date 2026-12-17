@@ -1,8 +1,9 @@
 import path from 'node:path';
 
 /**
- * Leitor dos nomes de arquivo da pasta do mês para a Conferência de Feed. Entende o padrão de 12/12/2026
- * (`NN - LL Formato – Tema`, `NN Formato – Tema`, `NN_postado - …`) e todos os nomes antigos que ainda existem no Drive:
+ * Leitor dos nomes de arquivo da pasta do mês para a Conferência de Feed. Entende o padrão de 17/12/2026 (ordem, dia e
+ * lâmina: `NN AAAA-MM-DD - LL Formato – Tema`, `NN AAAA-MM-DD Formato – Tema`), o de 12/12/2026 (`NN - LL Formato – Tema`,
+ * `NN Formato – Tema`, `NN_postado - …`) e todos os nomes antigos que ainda existem no Drive:
  *   `NN AAAA-MM-DD Formato – Tema – LL – com assinatura`   (data no meio, lâmina e versão no fim)
  *   `NN – AAAA-MM-DD Formato – Tema – LL`                  (travessão depois do número)
  *   `NN - LL AAAA-MM-DD Formato – Tema v2` / `NN - LL - AAAA-MM-DD Formato – Tema`
@@ -76,7 +77,13 @@ export function parseFeedName(file: string, ctx: { year: number; month: number }
   }
   // AAAA-MM-DD ou "sem data"
   m = s.match(/^(\d{4}-\d{2}-\d{2})\s*(?:[-–]\s*)?/);
-  if (m) { out.date = m[1]; s = s.slice(m[0].length); }
+  if (m) {
+    out.date = m[1];
+    s = s.slice(m[0].length);
+    // NN AAAA-MM-DD - LL Formato
+    const ll = out.slide == null && out.number != null ? s.match(/^(\d{1,2})\s+/) : null;
+    if (ll && FORMAT_RE.test(s.slice(ll[0].length))) { out.slide = String(Number(ll[1])); s = s.slice(ll[0].length); }
+  }
   else if ((m = s.match(/^sem data\s+/i))) s = s.slice(m[0].length);
   // DD.MM - TEMA (vídeo solto)
   if (!out.date && out.number == null && (m = s.match(/^(\d{1,2})[.](\d{1,2})\s*[-–]\s*/))) {

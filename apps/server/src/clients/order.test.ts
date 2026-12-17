@@ -7,9 +7,9 @@ import type { Client, ContentPost, Office } from '@office/shared';
 
 process.env.OFFICE_DATA = mkdtempSync(path.join(tmpdir(), 'office-ordem-db-'));
 const { orderPlan, renumber } = await import('./order.ts');
-const { joinCarousel, movePieces, organizeNames } = await import('./reorder.ts');
+const { followSave, joinCarousel, movePieces, organizeNames } = await import('./reorder.ts');
 const { undoRenames } = await import('./month.ts');
-const { all, db, insert, one } = await import('../db.ts');
+const { all, db, insert, one, update } = await import('../db.ts');
 
 const d = 'X:/mes';
 type P = Parameters<typeof orderPlan>[0][number];
@@ -32,7 +32,7 @@ test('mudar o dia troca os números entre as peças que trocaram de lugar e não
     ['05 Estático – A.png', '06 Estático – A.png'],
   ]);
   // o botão também passa o nome antigo (lâmina no fim) para o padrão, sem trocar o número dele
-  assert.ok(names(orderPlan(pieces, { all: true, exists: none })).some(([a, b]) => a === '08 Carrossel – C – 01.png' && b === '08 - 01 Carrossel – C.png'));
+  assert.ok(names(orderPlan(pieces, { all: true, exists: none })).some(([a, b]) => a === '08 Carrossel – C – 01.png' && b === '08 2027-03-25 - 01 Carrossel – C.png'));
 });
 
 test('o que ainda vai ao ar fica depois do último postado; reels têm numeração própria', () => {
@@ -43,8 +43,9 @@ test('o que ainda vai ao ar fica depois do último postado; reels têm numeraç�
     piece(['Reels – V.mp4', 'Reels – V – capa.jpg'], { format: 'reels', theme: 'V', date: '2027-03-11' }),
   ], { all: true, exists: none });
   assert.deepEqual(names(r), [
-    ['05 Estático – A.png', '10 Estático – A.png'],
-    ['Reels – V.mp4', '01 Reels – V.mp4'], ['Reels – V – capa.jpg', '01 Reels – V – capa.jpg'],
+    ['09 Estático – B.png', '09 2027-03-10 Estático – B.png'],
+    ['05 Estático – A.png', '10 2027-03-12 Estático – A.png'],
+    ['Reels – V.mp4', '01 2027-03-11 Reels – V.mp4'], ['Reels – V – capa.jpg', '01 2027-03-11 Reels – V – capa.jpg'],
   ]);
 });
 
@@ -62,16 +63,19 @@ test('versões, lâmina que falta, data só no nome e foto solta', () => {
     ['03 Carrossel – Natal – 03.png', '04 - 03 Carrossel – Natal.png'],
     ['03 Carrossel – Natal – so foto.png', '04 Carrossel – Natal – so foto.png'],
   ]);
-  assert.equal(renumber('01 – 2027-01-04 Carrossel – X – 01 – sem logo.png', 12, true), '12 Carrossel – X – 01 – sem logo.png');
-  assert.equal(renumber('Reels 02 – Tema.mp4', 5, true), '05 Reels – Tema.mp4');
+  assert.equal(renumber('01 – 2027-01-04 Carrossel – X – 01 – sem logo.png', 12, null), '12 Carrossel – X – 01 – sem logo.png');
+  assert.equal(renumber('Reels 02 – Tema.mp4', 5, null), '05 Reels – Tema.mp4');
+  assert.equal(renumber('03 2027-03-02 - 02 Carrossel – X.png', 4, '2027-03-09'), '04 2027-03-09 - 02 Carrossel – X.png');
+  assert.equal(renumber('03 2027-03-02 - 02 Carrossel – X.png', 4, null), '04 - 02 Carrossel – X.png');
+  assert.equal(renumber('03 - 02 - 2027-03-02 Carrossel – X.png', 4, '2027-03-09'), '04 2027-03-09 - 02 Carrossel – X.png');
 });
 
 test('nome ocupado: a peça inteira fica como está, e quem dependia dela também', () => {
   const r = orderPlan([
     piece(['02 Estático – A.png'], { number: 2, theme: 'A', date: '2027-03-01' }),
     piece(['01 Estático – B.png'], { number: 1, theme: 'B', date: '2027-03-02' }),
-  ], { all: true, exists: (f) => path.basename(f) === '01 Estático – A.png' });
-  assert.deepEqual(names(r), [['01 Estático – B.png', '02 Estático – B.png']]);
+  ], { all: true, exists: (f) => path.basename(f) === '01 2027-03-01 Estático – A.png' });
+  assert.deepEqual(names(r), [['01 Estático – B.png', '02 2027-03-02 Estático – B.png']]);
   assert.equal(r.skipped.length, 1);
 });
 
@@ -93,21 +97,55 @@ function setup(files: string[]) {
   return { office, client, ls, posts, at: (f: string) => path.join(dir, f) };
 }
 
+test('o dia no nome: sugestão vira dia marcado no botão, versão anda junto, dia trocado em outra tela se acerta', () => {
+  const r = orderPlan([
+    piece(['01 - 01 Carrossel – A.png', '01 - 02 Carrossel – A.png'], { number: 1, format: 'carrossel', theme: 'A', date: '2027-03-02' }),
+    piece(['01 Carrossel – A – so foto.png'], { number: 1, format: 'carrossel', theme: 'A – so foto', date: '2027-03-09' }),
+    piece(['02 2027-03-01 Estático – B.png'], { number: 2, theme: 'B', date: '2027-03-04', chosen: true, fixed: true }),
+    piece(['03 Estático – C.png'], { number: 3, theme: 'C' }),
+  ], { all: true, exists: none });
+  assert.deepEqual(names(r), [
+    ['01 - 01 Carrossel – A.png', '01 2027-03-02 - 01 Carrossel – A.png'], ['01 - 02 Carrossel – A.png', '01 2027-03-02 - 02 Carrossel – A.png'],
+    ['01 Carrossel – A – so foto.png', '01 2027-03-02 Carrossel – A – so foto.png'],
+    ['02 2027-03-01 Estático – B.png', '02 2027-03-04 Estático – B.png'],
+  ]);
+  assert.deepEqual(r.fix.map((p) => [p.theme, p.date]), [['A', '2027-03-02']], 'só a sugestão precisa ser marcada');
+  assert.equal(r.undated, 1);
+  // sem o botão: a sugestão dos outros não entra no nome
+  const f = orderPlan([
+    piece(['01 Estático – A.png'], { number: 1, theme: 'A', date: '2027-03-09', chosen: true, fixed: true }),
+    piece(['02 Estático – B.png'], { number: 2, theme: 'B', date: '2027-03-04' }),
+  ], { all: false, moved: [`${d}/01 Estático – A.png`], exists: none });
+  assert.deepEqual(names(f), [['02 Estático – B.png', '01 Estático – B.png'], ['01 Estático – A.png', '02 2027-03-09 Estático – A.png']]);
+});
+
 test('arrastar no calendário: troca os dias, renomeia e o desfazer devolve nomes e datas', async () => {
   const s = setup(['01 Estático – A.png', '02 Estático – B.png', '03 Estático – C.png']);
   for (const [f, date] of [['01 Estático – A.png', '2027-03-01'], ['02 Estático – B.png', '2027-03-03'], ['03 Estático – C.png', '2027-03-05']])
     await movePieces(s.office, s.client, MES, null, [{ files: [s.at(f)], date, format: 'estatico', theme: f.slice(14, 15) }], 'user:1');
-  assert.deepEqual(s.ls(), ['01 Estático – A.png', '02 Estático – B.png', '03 Estático – C.png'], 'já estava em ordem');
+  const before = ['01 2027-03-01 Estático – A.png', '02 2027-03-03 Estático – B.png', '03 2027-03-05 Estático – C.png'];
+  assert.deepEqual(s.ls(), before, 'o dia escolhido entra no nome');
   const r = await movePieces(s.office, s.client, MES, null, [
-    { files: [s.at('01 Estático – A.png')], date: '2027-03-05', format: 'estatico', theme: 'A' },
-    { files: [s.at('03 Estático – C.png')], date: '2027-03-01', format: 'estatico', theme: 'C' },
+    { files: [s.at(before[0])], date: '2027-03-05', format: 'estatico', theme: 'A' },
+    { files: [s.at(before[2])], date: '2027-03-01', format: 'estatico', theme: 'C' },
   ], 'user:1');
   assert.ok(typeof r !== 'string' && !r.nameError);
-  assert.deepEqual(s.ls(), ['01 Estático – C.png', '02 Estático – B.png', '03 Estático – A.png']);
-  assert.deepEqual(s.posts().map((p) => [p.theme, p.number, path.basename(p.files[0])]), [['C', 1, '01 Estático – C.png'], ['B', 2, '02 Estático – B.png'], ['A', 3, '03 Estático – A.png']]);
+  const after = ['01 2027-03-01 Estático – C.png', '02 2027-03-03 Estático – B.png', '03 2027-03-05 Estático – A.png'];
+  assert.deepEqual(s.ls(), after);
+  assert.deepEqual(s.posts().map((p) => [p.theme, p.number, path.basename(p.files[0])]), [['C', 1, after[0]], ['B', 2, after[1]], ['A', 3, after[2]]]);
   assert.deepEqual(undoRenames(s.office.id, r.id!), { undone: 2 });
-  assert.deepEqual(s.ls(), ['01 Estático – A.png', '02 Estático – B.png', '03 Estático – C.png']);
+  assert.deepEqual(s.ls(), before);
   assert.deepEqual(s.posts().map((p) => [p.theme, p.number, p.date]), [['A', 1, '2027-03-01'], ['B', 2, '2027-03-03'], ['C', 3, '2027-03-05']]);
+});
+
+test('dia mudado pelo Calendário do Office: o nome na pasta acompanha', async () => {
+  const s = setup(['01 Estático – A.png', '02 Estático – B.png']);
+  await movePieces(s.office, s.client, MES, null, [{ files: [s.at('01 Estático – A.png')], date: '2027-03-01', format: 'estatico', theme: 'A' }, { files: [s.at('02 Estático – B.png')], date: '2027-03-02', format: 'estatico', theme: 'B' }], 'user:1');
+  const a = s.posts()[0];
+  const out = await followSave(s.office, s.client, [{ id: a.id, date: '2027-03-10' }], 'user:1', () => { update('content_posts', a.id, { date: '2027-03-10' }); return 'ok'; });
+  assert.equal(out, 'ok');
+  assert.deepEqual(s.ls(), ['01 2027-03-02 Estático – B.png', '02 2027-03-10 Estático – A.png']);
+  await assert.rejects(followSave(s.office, s.client, [{ id: a.id, date: '2027-03-11' }], 'user:1', () => { throw new Error('recusado'); }), /recusado/);
 });
 
 test('dois arrastes seguidos: o segundo espera o primeiro terminar de renomear', async () => {
@@ -128,7 +166,9 @@ test('Organizar nomes: prévia não muda nada; aplica, guarda no calendário a d
   assert.equal(s.posts().length, 0);
   const r = await organizeNames(s.office, s.client, MES, null, 'user:1', false);
   assert.ok(typeof r !== 'string');
-  assert.deepEqual(s.ls(), ['04 Estático – Bolo.png', '05 - 01 Carrossel – Natal.png', '05 - 02 Carrossel – Natal.png', 'IMG_1.jpg']);
+  assert.deepEqual(s.ls(), ['04 2027-03-08 Estático – Bolo.png', '05 2027-03-20 - 01 Carrossel – Natal.png', '05 2027-03-20 - 02 Carrossel – Natal.png', 'IMG_1.jpg']);
+  const again = await organizeNames(s.office, s.client, MES, null, 'user:1', true);
+  assert.ok(typeof again !== 'string' && !again.renamed.length && !again.dated, 'organizar de novo não muda nada');
   assert.deepEqual(s.posts().map((p) => [p.date, p.number, p.files.length]), [['2027-03-08', 4, 1], ['2027-03-20', 5, 2]]);
   undoRenames(s.office.id, r.id!);
   assert.deepEqual(s.ls(), [...files].sort());
@@ -139,19 +179,19 @@ test('"+" no post: a peça entra no fim do carrossel, o post dela sai do calend�
   const s = setup(['02 - 01 Carrossel – Torta.png', '02 - 02 Carrossel – Torta.png', '03 Estático – Fatia.png', '04 Estático – Vela.png']);
   await movePieces(s.office, s.client, MES, null, [{ files: [s.at('02 - 01 Carrossel – Torta.png'), s.at('02 - 02 Carrossel – Torta.png')], date: '2027-03-02', format: 'carrossel', theme: 'Torta' }], 'user:1');
   await movePieces(s.office, s.client, MES, null, [{ files: [s.at('03 Estático – Fatia.png')], date: '2027-03-04', format: 'estatico', theme: 'Fatia' }], 'user:1');
-  const r = await joinCarousel(s.office, s.client, MES, null, [s.at('02 - 01 Carrossel – Torta.png'), s.at('02 - 02 Carrossel – Torta.png'), s.at('03 Estático – Fatia.png')], 'Torta', true, 'user:1');
+  const r = await joinCarousel(s.office, s.client, MES, null, [s.at('02 2027-03-02 - 01 Carrossel – Torta.png'), s.at('02 2027-03-02 - 02 Carrossel – Torta.png'), s.at('03 2027-03-04 Estático – Fatia.png')], 'Torta', true, 'user:1');
   assert.ok(typeof r !== 'string', String(r));
-  assert.deepEqual(s.ls(), ['02 - 01 Carrossel – Torta.png', '02 - 02 Carrossel – Torta.png', '02 - 03 Carrossel – Torta.png', '04 Estático – Vela.png']);
+  assert.deepEqual(s.ls(), [1, 2, 3].map((n) => `02 2027-03-02 - 0${n} Carrossel – Torta.png`).concat('04 Estático – Vela.png'));
   const live = s.posts().filter((p) => p.status !== 'cancelado');
   assert.deepEqual(live.map((p) => [p.theme, p.date, p.files.map((f) => path.basename(f)).length]), [['Torta', '2027-03-02', 3]]);
   undoRenames(s.office.id, r.id!);
-  assert.ok(existsSync(s.at('03 Estático – Fatia.png')));
+  assert.ok(existsSync(s.at('03 2027-03-04 Estático – Fatia.png')));
   assert.deepEqual(s.posts().map((p) => [p.theme, p.status, p.files.length]), [['Torta', 'drive', 2], ['Fatia', 'drive', 1]]);
 
   // estático sozinho vira carrossel com o número e o dia dele
-  const one2 = await joinCarousel(s.office, s.client, MES, null, [s.at('03 Estático – Fatia.png'), s.at('04 Estático – Vela.png')], 'Fatia', true, 'user:1');
+  const one2 = await joinCarousel(s.office, s.client, MES, null, [s.at('03 2027-03-04 Estático – Fatia.png'), s.at('04 Estático – Vela.png')], 'Fatia', true, 'user:1');
   assert.ok(typeof one2 !== 'string', String(one2));
-  assert.deepEqual(s.ls().slice(2), ['03 - 01 Carrossel – Fatia.png', '03 - 02 Carrossel – Fatia.png']);
+  assert.deepEqual(s.ls().slice(2), ['03 2027-03-04 - 01 Carrossel – Fatia.png', '03 2027-03-04 - 02 Carrossel – Fatia.png']);
 });
 
 test('peça entregue pela Mesa: mudar o dia mexe no post dela, sem criar outro nem trocar os arquivos de trabalho', async () => {
@@ -162,9 +202,9 @@ test('peça entregue pela Mesa: mudar o dia mexe no post dela, sem criar outro n
     { files: [s.at('02 Estático – B.png')], date: '2027-03-02', format: 'estatico', theme: 'B' },
   ], 'user:1');
   assert.ok(typeof r !== 'string');
-  assert.deepEqual(s.ls(), ['01 Estático – B.png', '02 Estático – A.png']);
+  assert.deepEqual(s.ls(), ['01 2027-03-02 Estático – B.png', '02 2027-03-30 Estático – A.png']);
   const a = s.posts().find((p) => p.theme === 'A')!;
   assert.equal(s.posts().length, 2);
-  assert.deepEqual([a.date, a.number, a.files[0], path.basename(a.deliveries[0].to)], ['2027-03-30', 2, 'X:/trabalho/a.png', '02 Estático – A.png']);
+  assert.deepEqual([a.date, a.number, a.files[0], path.basename(a.deliveries[0].to)], ['2027-03-30', 2, 'X:/trabalho/a.png', '02 2027-03-30 Estático – A.png']);
   assert.ok(db);
 });

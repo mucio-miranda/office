@@ -203,7 +203,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
         const imgs = files.filter((f) => !(fmt === 'reels' && /\.(mp4|mov)$/i.test(f)));
         files.forEach((f) => {
           const i = Math.max(0, imgs.indexOf(f));
-          pairs.push([f, path.join(path.dirname(f), squadName({ number: b.data.number!, format: fmt, theme: p?.theme ?? path.basename(f, path.extname(f)) }, i, imgs.length, path.extname(f)))]);
+          pairs.push([f, path.join(path.dirname(f), squadName({ number: b.data.number!, date: p?.date, format: fmt, theme: p?.theme ?? path.basename(f, path.extname(f)) }, i, imgs.length, path.extname(f)))]);
         });
       }
     } else {

@@ -10,12 +10,12 @@ import { lastDayOfMonth, monthsIn } from '../feed/workdays.ts';
 import { clientDriveFolder } from './drive.ts';
 import { layoutMap } from './layout.ts';
 import { assignPiece, linkPiece, mergeCarousel, postSnapshot, retargetPosts, runRenames, saveRenames } from './month.ts';
-import { orderPlan, type OrderPiece } from './order.ts';
+import { isVersionOf, orderPlan, type OrderPiece } from './order.ts';
 import { squadKey } from './squads.ts';
 
 /**
  * Conteúdo do mês → pasta do Drive: mudar o dia de uma peça, juntar um carrossel ou clicar em "Organizar nomes" deixa
- * o `NN` dos arquivos na ordem em que as peças aparecem no calendário. Cada ação vira um registro só em
+ * o `NN` e o dia dos arquivos como as peças aparecem no calendário. Cada ação vira um registro só em
  * `folder_renames`, que desfaz nomes e datas juntos.
  */
 
@@ -52,14 +52,17 @@ const postsOfClient = (office: Office, client: Client) => all<ContentPost>('SELE
 
 function toOrder(rep: ClientReport, planned: Record<string, string>, posts: ContentPost[]): OrderPiece[] {
   const themes = new Map(posts.filter((p) => p.status !== 'cancelado').flatMap((p) => postFiles(p).map((f): [string, string] => [f, p.theme])));
+  const booked = new Set(posts.filter((p) => p.status === 'programado').flatMap(postFiles));
   return rep.pieces.map(({ piece, state, suggested }) => {
     const day = piece.files.map((f) => planned[f.toLowerCase()]).find(Boolean) ?? null;
     // arquivo com nome solto (sem número nem formato): o tema bom é o do post do calendário
     const loose = piece.files.every((f) => parseFeedName(f)?.number == null && !/^\s*(\d{4}-\d{2}-\d{2}\s+)?(est[aá]tico|carrossel|reels?|stop)\b/i.test(path.basename(f)));
     const theme = (loose && piece.files.map((f) => themes.get(f.toLowerCase())).find(Boolean)) || piece.theme;
+    // agendado com hora: o dia é o do agendamento, mesmo que já tenha passado e o feed ainda não mostre
+    const date = day && piece.files.some((f) => booked.has(f.toLowerCase())) ? day : suggested ?? day;
     return {
       month: piece.month, kind: piece.kind, number: piece.number, format: officeFormat(piece.format), keepName: piece.format === 'stopmotion' || /^capa\b/i.test(piece.theme),
-      theme, files: piece.files, date: suggested ?? day, chosen: !!day, live: state === 'publicado' || piece.kind === 'postado',
+      theme, files: piece.files, date, chosen: !!day, fixed: !!day && day === date, live: state === 'publicado' || piece.kind === 'postado',
     };
   });
 }
@@ -99,6 +102,20 @@ export function changeDates(office: Office, client: Client, mes: string, until: 
   });
 }
 
+/**
+ * Mudou o dia pelo Calendário do Office (ou um funcionário mudou): se a peça já está na pasta do mês, o nome acompanha.
+ * `save` grava os posts; sem peça pronta mudando de dia, é só isso.
+ */
+export async function followSave<T>(office: Office, client: Client, items: { id?: string; date?: string }[], by: string, save: () => T): Promise<T> {
+  const posts = new Map(postsOfClient(office, client).map((p) => [p.id, p]));
+  const moved = items.flatMap((i) => { const p = i.id ? posts.get(i.id) : undefined; return p && i.date && i.date !== p.date && p.status !== 'postado' && p.status !== 'cancelado' ? [{ p, date: i.date }] : []; });
+  const files = moved.flatMap(({ p }) => [...p.files, ...p.deliveries.map((d) => d.to)]).filter((f) => existsSync(f));
+  if (!files.length) return save();
+  let out: T | undefined;
+  await changeDates(office, client, moved.map((m) => m.date).sort()[0].slice(0, 7), moved.map((m) => lastDayOfMonth(m.date.slice(0, 7))).sort().at(-1)!, files, by, () => { out = save(); return null; });
+  return out as T;
+}
+
 export interface MoveItem { files: string[]; date: string | null; format?: PostFormat | null; theme: string; posted?: boolean }
 
 /** Põe cada peça no dia escolhido (duas quando trocam de lugar) e renomeia pela ordem nova. */
@@ -118,19 +135,23 @@ export function organizeNames(office: Office, client: Client, mes: string, until
     const known = new Set(posts.flatMap(postFiles));
     const first = await calendarOf(office, client, mes, until);
     if (!first) return 'O Drive da agência não está montado. Abra o Google Drive para computador e tente de novo.';
-    // o nome no padrão não tem data: a que só existe no nome antigo passa para o calendário antes de sair do nome
-    const dated = first.pieces.filter((x) => x.piece.month === mes && x.piece.date && x.state !== 'publicado' && x.piece.kind !== 'postado' && !/\bstor(y|ies)$/i.test(x.piece.theme) && !x.piece.files.some((f) => known.has(f.toLowerCase())));
+    // a data que só existe no nome vale como dia marcado: passa para o calendário
+    const loose = first.pieces.filter((x) => x.piece.month === mes && x.piece.date && x.state !== 'publicado' && x.piece.kind !== 'postado' && !/\bstor(y|ies)$/i.test(x.piece.theme) && !x.piece.files.some((f) => known.has(f.toLowerCase())));
+    // a versão ("so foto") tem a data da peça principal no nome, mas não é outro post
+    const dated = loose.filter((x) => !first.pieces.some((m) => m !== x && m.piece.month === mes && m.piece.kind !== 'postado' && isVersionOf(m.piece, x.piece)));
     const extra = Object.fromEntries(dated.flatMap((x) => x.piece.files.map((f) => [f.toLowerCase(), x.piece.date!])));
     const rep = dated.length ? (await calendarOf(office, client, mes, until, extra))! : first;
     const pieces = toOrder(rep, { ...plannedOf(office.id, client.id), ...extra }, posts).filter((p) => p.month === mes);
-    const { plan, skipped } = orderPlan(pieces, { all: true });
-    if (preview || !plan.length) return { id: null, renamed: plan, skipped, dated: dated.length };
+    const { plan, skipped, fix, undated } = orderPlan(pieces, { all: true });
+    const marked = dated.length + fix.length;
+    if (preview || (!plan.length && !marked)) return { id: null, renamed: plan, skipped, dated: marked, undated };
     const before = postSnapshot(office.id, client.id);
     // primeiro os nomes: se um arquivo estiver aberto, nada muda (nem o calendário)
-    const renamed = runRenames(plan);
+    const renamed = plan.length ? runRenames(plan) : [];
     for (const { piece } of dated) linkPiece(office.id, client.id, { files: piece.files, date: piece.date!, format: officeFormat(piece.format), theme: piece.theme, number: piece.number }, by);
+    for (const p of fix) linkPiece(office.id, client.id, { files: p.files, date: p.date!, format: p.format, theme: p.theme, number: p.number }, by);
     retargetPosts(office.id, client.id, renamed);
-    return { id: saveRenames(office.id, client.id, mes, renamed, before, by), renamed, skipped, dated: dated.length };
+    return { id: saveRenames(office.id, client.id, mes, renamed, before, by), renamed, skipped, dated: marked, undated };
   });
 }
 

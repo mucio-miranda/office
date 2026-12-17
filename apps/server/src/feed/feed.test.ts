@@ -14,6 +14,13 @@ const pick = (f: string) => { const p = parseFeedName(f, ctx); return p && [p.nu
 
 // ---------- parser de nomes ----------
 
+test('nomes: padrão de 17/12/2026 (ordem, dia e lâmina)', () => {
+  assert.deepEqual(pick('03 2026-12-18 - 02 Carrossel – Férias.png'), [3, '2026-12-18', 'carrossel', '2', null, false, false, 'Férias']);
+  assert.deepEqual(pick('04 2026-12-21 Estático – 13 salário.png'), [4, '2026-12-21', 'estatico', null, null, false, false, '13 salário']);
+  assert.deepEqual(pick('05_postado 2026-12-22 - 01 Carrossel – Tema.png'), [5, '2026-12-22', 'carrossel', '1', null, false, true, 'Tema']);
+  assert.deepEqual(pick('06 2026-12-23 Reels – Bastidor – capa.jpg'), [6, '2026-12-23', 'reels', null, null, true, false, 'Bastidor']);
+});
+
 test('nomes: padrão de 12/12/2026 (ordem primeiro, sem data) e postado', () => {
   assert.deepEqual(pick('03 - 02 Carrossel – Férias.png'), [3, null, 'carrossel', '2', null, false, false, 'Férias']);
   assert.deepEqual(pick('04 Estático – Influenciador.png'), [4, null, 'estatico', null, null, false, false, 'Influenciador']);

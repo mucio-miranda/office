@@ -30,9 +30,9 @@ function setup() {
   return { root, cli, work, office, client };
 }
 
-test('nome final: ordem de postagem primeiro (NN - LL), sem data, tema sem caracteres proibidos e LL só com mais de um arquivo', () => {
-  assert.equal(finalName(post({ number: 3 }), 1, 5, '.PNG'), '03 - 02 Carrossel – Prisão preventiva x temporária.png');
-  assert.equal(finalName(post({ number: 4, format: 'estatico', theme: 'A/B: teste.' }), 0, 1, '.jpg'), '04 Estático – A B teste.jpg');
+test('nome final: ordem de postagem primeiro, depois o dia e a lâmina, tema sem caracteres proibidos e LL só com mais de um arquivo', () => {
+  assert.equal(finalName(post({ number: 3 }), 1, 5, '.PNG'), '03 2026-12-02 - 02 Carrossel – Prisão preventiva x temporária.png');
+  assert.equal(finalName(post({ number: 4, format: 'estatico', theme: 'A/B: teste.' }), 0, 1, '.jpg'), '04 2026-12-02 Estático – A B teste.jpg');
 });
 
 test('ordem no mês: a peça sem número ganha a posição pela data, sem repetir número ocupado', () => {
@@ -57,7 +57,7 @@ test('entrega na pasta do mês da POSTAGEM, confere o hash e reentrega guarda a 
   if (typeof r === 'string') return assert.fail(r);
   const mes = path.join(cli, 'REDES SOCIAIS', '2026-12 Dezembro – Maria Exemplo');
   assert.equal(r.dir, mes);
-  assert.deepEqual(readdirSync(mes).sort(), [1, 2, 3].map((n) => `01 - 0${n} Carrossel – Prisão preventiva x temporária.png`));
+  assert.deepEqual(readdirSync(mes).sort(), [1, 2, 3].map((n) => `01 2026-12-02 - 0${n} Carrossel – Prisão preventiva x temporária.png`));
   assert.equal(r.delivered[0].version, 1);
 
   // mesmo conteúdo: não copia de novo
@@ -72,9 +72,15 @@ test('entrega na pasta do mês da POSTAGEM, confere o hash e reentrega guarda a 
   if (typeof fix === 'string') return assert.fail(fix);
   assert.equal(fix.delivered.length, 1);
   assert.equal(fix.delivered[0].version, 2);
-  assert.equal(readFileSync(path.join(mes, '01 - 02 Carrossel – Prisão preventiva x temporária.png'), 'utf8'), 'dois corrigido');
+  assert.equal(readFileSync(path.join(mes, '01 2026-12-02 - 02 Carrossel – Prisão preventiva x temporária.png'), 'utf8'), 'dois corrigido');
   assert.ok(fix.delivered[0].previous!.includes(path.join('2026-11-15 artes dezembro', '_versoes')));
   assert.equal(readFileSync(fix.delivered[0].previous!, 'utf8'), 'dois');
+
+  // o dia mudou e o nome na pasta ainda não: a reentrega troca o arquivo que está lá, sem criar outro ao lado
+  writeFileSync(path.join(work, 'FINAL', 'slide-01.png'), 'um corrigido');
+  const moved = await deliverPost(office, client, { ...p, date: '2026-12-09', deliveries: [...r.delivered, ...fix.delivered] }, 'user:u');
+  assert.ok(typeof moved !== 'string');
+  assert.equal(readdirSync(mes).length, 3);
 });
 
 test('recusa arquivo fora da pasta do cliente e peça sem finais', async () => {

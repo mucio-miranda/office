@@ -7,11 +7,12 @@ import { clientDir } from './folder.ts';
 import { clientDriveFolder, driveInfo } from './drive.ts';
 import { clientPaths, layoutMap } from './layout.ts';
 import { driveLink } from './driveId.ts';
+import { parseFeedName } from '../feed/names.ts';
 
 /**
  * Entrega da peça aprovada: copia os arquivos finais para a pasta do mês do cliente no Drive (o mês da data de
- * postagem, não o de hoje) com o nome padrão `NN - LL Formato – Tema.ext` (NN: ordem de postagem no mês; LL: lâmina, só no
- * carrossel; sem data na frente, pedido do usuário em 12/12/2026), confere o SHA-256 e guarda o link
+ * postagem, não o de hoje) com o nome padrão `NN AAAA-MM-DD - LL Formato – Tema.ext` (NN: ordem de postagem no mês; a data é
+ * a do calendário, pedido do dono em 17/12/2026; LL: lâmina, só no carrossel), confere o SHA-256 e guarda o link
  * do Drive. Reentrega com conteúdo novo guarda a versão anterior em `TRABALHOS/<lote>/_versoes/` (fora da pasta que o
  * cliente vê) e grava a nova com o mesmo nome. Nunca apaga nada.
  */
@@ -23,14 +24,14 @@ const DELIVERABLE = /\.(png|jpe?g|webp|mp4|mov|pdf)$/i;
 export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
 
 /**
- * Nome final do arquivo `i` (0, 1…) de `total`: `NN - LL Formato – Tema`. NN é a ordem de postagem da peça no mês
+ * Nome final do arquivo `i` (0, 1…) de `total`: `NN AAAA-MM-DD - LL Formato – Tema`. NN é a ordem de postagem da peça no mês
  * (`number`, ou 1 sem número); o LL aparece no carrossel e em peça de mais de um arquivo.
  */
-export function finalName(post: Pick<ContentPost, 'number' | 'format' | 'theme'>, i: number, total: number, ext: string) {
+export function finalName(post: Pick<ContentPost, 'number' | 'format' | 'theme' | 'date'>, i: number, total: number, ext: string) {
   const theme = safeName(post.theme).slice(0, 80) || 'Sem tema';
   const nn = String(post.number ?? 1).padStart(2, '0');
   const ll = total > 1 || post.format === 'carrossel' ? ` - ${String(i + 1).padStart(2, '0')}` : '';
-  return `${nn}${ll} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${ext.toLowerCase()}`;
+  return `${nn}${post.date ? ` ${post.date}` : ''}${ll} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${ext.toLowerCase()}`;
 }
 
 /**
@@ -123,7 +124,9 @@ export async function deliverPost(office: Office, client: Client, post: ContentP
   const res: DeliverResult = { dir, delivered: [], same: [] };
   await mkdir(dir, { recursive: true });
   for (const [i, file] of files.entries()) {
-    const to = path.join(dir, finalName(post, i, files.length, path.extname(file)));
+    // reentrega: a lâmina que já está na pasta mantém o nome que tem (a ordem ou o dia podem ter mudado desde a entrega)
+    const there = currentDeliveries(post.deliveries ?? []).filter((d) => d.from.toLowerCase() === file.toLowerCase() && path.dirname(d.to).toLowerCase() === dir.toLowerCase() && existsSync(d.to)).at(-1)?.to;
+    const to = there && Number(parseFeedName(there)?.slide ?? 1) === i + 1 ? there : path.join(dir, finalName(post, i, files.length, path.extname(file)));
     const sha = await hashOf(file);
     const past = (post.deliveries ?? []).filter((d) => d.to.toLowerCase() === to.toLowerCase());
     let previous: string | null = null;

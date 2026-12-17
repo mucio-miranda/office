@@ -44,7 +44,7 @@ import { disconnectDriveApi, driveApiStatus, driveCopyStatus, driveLoginUrl, fin
 import { addClientRef, addNicheRef, fetchImage, removeClientRef, removeNicheRef, setNicheFont } from '../clients/references.ts';
 import { clientDir, ensureStructure, folderName, indexClient, insideDir } from '../clients/folder.ts';
 import { autoOf, isMonth, monthOf, piecesOf, saveCheck, undoRenames } from '../clients/month.ts';
-import { changeDates, joinCarousel, movePieces, organizeNames } from '../clients/reorder.ts';
+import { changeDates, followSave, joinCarousel, movePieces, organizeNames } from '../clients/reorder.ts';
 import { thumbOf } from '../clients/thumb.ts';
 import { RAW, rawPreview } from '../clients/raw.ts';
 import { HEIC, heicJpeg } from '../clients/heic.ts';
@@ -81,6 +81,12 @@ const lookSchema = z.object({
 });
 const personSchema = z.object({ name: z.string().trim().min(2).max(40).optional(), color: hexColor.optional(), look: lookSchema.nullable().optional() });
 const BASE_ROOMS = ['recepcao', 'reuniao', 'video', 'design', 'copy', 'gerencia', 'copa'];
+/** Grava posts do calendário; se o dia de uma peça pronta mudou, os arquivos dela na pasta do mês acompanham. */
+const savePostsNamed = async (officeId: string, clientId: string, demandId: string | null, items: PostInput[], by: string) => {
+  const saved = await followSave(one<Office>('SELECT * FROM offices WHERE id = ?', officeId)!, one<Client>('SELECT * FROM clients WHERE id = ?', clientId)!, items, by, () => savePosts(officeId, clientId, demandId, items, by));
+  invalidate(officeId, 'posts');
+  return saved;
+};
 const validRoom = (officeId: string, room: string) => BASE_ROOMS.includes(room) || !!one('SELECT id FROM office_rooms WHERE id = ? AND office_id = ?', room, officeId);
 
 /** Nome e aparência de uma pessoa: o nome também é o do login, então não pode repetir. */
@@ -347,7 +353,7 @@ export async function api(app: FastifyInstance) {
         if (!Array.isArray(b.posts) || !b.posts.length) return reply.code(400).send({ error: 'Mande a lista `posts`.' });
         // dispensar o tunning é decisão de uma pessoa, pela tela; o funcionário só registra o tunning que fez
         if (b.posts.some((p) => p?.tunning === 'dispensado')) return reply.code(409).send({ error: 'Só uma pessoa pode dispensar o tunning, pelo calendário do Office. Faça o tunning e marque "feito", ou pergunte se a peça fica sem.' });
-        const saved = savePosts(job.officeId, job.clientId, job.demandId, b.posts, `agent:${job.agentId}`);
+        const saved = await savePostsNamed(job.officeId, job.clientId, job.demandId, b.posts, `agent:${job.agentId}`);
         return { salvos: saved.map((p) => ({ id: p.id, date: p.date, theme: p.theme, status: p.status, tunning: p.tunning })) };
       }
       return reply.code(404).send({ error: `Ferramenta desconhecida: ${tool}` });
@@ -1181,7 +1187,7 @@ export async function api(app: FastifyInstance) {
       if (!one('SELECT id FROM clients WHERE id = ? AND office_id = ?', id, officeId)) return reply.code(404).send({ error: 'Cliente não encontrado' });
       const demandId = b.posts.find((p) => p.demandId)?.demandId ?? null;
       if (demandId && !one('SELECT id FROM demands WHERE id = ? AND office_id = ? AND client_id = ?', demandId, officeId, id)) return reply.code(400).send({ error: 'Essa demanda não é deste cliente.' });
-      try { return savePosts(officeId, id, demandId, b.posts as PostInput[], `user:${req.user.id}`); } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
+      try { return await savePostsNamed(officeId, id, demandId, b.posts as PostInput[], `user:${req.user.id}`); } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
     });
     // entrega da peça: aprovar e entregar na pasta do mês, reentregar depois de corrigir, completar o link do Drive
     for (const [name, again] of [['aprovar', false], ['reentregar', true]] as const) {
@@ -1341,7 +1347,7 @@ export async function api(app: FastifyInstance) {
       try {
         const res = await organizeNames(c.office, c.client, c.mes, b.ate ?? null, `user:${req.user.id}`, b.previa);
         if (typeof res === 'string') return reply.code(409).send({ error: res });
-        if (!b.previa && res.renamed.length) {
+        if (!b.previa && res.id) {
           logActivity(c.officeId, `user:${req.user.id}`, 'organizou a pasta do mês', `${c.client.name} ${c.mes}: ${res.renamed.length} arquivos renomeados`);
           monthChanged(c.officeId);
         }

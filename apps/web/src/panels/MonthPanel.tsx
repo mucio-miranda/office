@@ -15,8 +15,8 @@ import { OrderNamesDialog } from './OrderNames';
 
 /**
  * Gestão mensal do squad: cada cliente com as quatro etapas do mês (ensaio, conteúdo feito, aprovado, programado) e,
- * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. Mudar o dia já acerta o `NN` dos
- * arquivos; "Organizar nomes" passa a pasta inteira para o padrão `NN - LL Formato – Tema` (com prévia e desfazer).
+ * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. Mudar o dia já acerta a ordem e
+ * o dia no nome; "Organizar nomes" passa a pasta inteira para o padrão `NN AAAA-MM-DD - LL Formato – Tema` (com prévia e desfazer).
  */
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -311,7 +311,7 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
           onDragOver={(e) => drag && e.preventDefault()} onDrop={() => { if (drag?.date) assign(drag, null); setDrag(null); }}
         >
           <h4><CalendarDays size={14} /> Sem data ({undated.length})</h4>
-          <p className="muted small-print">Arraste a peça para o dia do post: o número no nome do arquivo acompanha a ordem. Para tirar do calendário, use o × na peça ou arraste de volta para cá. Para um carrossel, marque as fotos na ordem das lâminas.</p>
+          <p className="muted small-print">Arraste a peça para o dia do post: a ordem e o dia no nome do arquivo acompanham. Para tirar do calendário, use o × na peça ou arraste de volta para cá. Para um carrossel, marque as fotos na ordem das lâminas.</p>
           {!!sel.length && (
             <div className="carousel-bar">
               <b><GalleryHorizontal size={14} /> {sel.length} marcada{sel.length > 1 ? 's' : ''}</b>
