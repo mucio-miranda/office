@@ -11,11 +11,12 @@ import { usePersisted } from '../lib/persisted';
 import { desktop } from '../lib/desktop';
 import { usePad } from '../lib/gamepad';
 import { openPadPicker } from '../lib/PadPicker';
+import { OrderNamesDialog } from './OrderNames';
 
 /**
  * Gestão mensal do squad: cada cliente com as quatro etapas do mês (ensaio, conteúdo feito, aprovado, programado) e,
- * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. "Aplicar na pasta" renomeia os
- * arquivos no padrão `NN - LL Formato – Tema` (ordem de postagem primeiro, sem data) (com prévia e desfazer).
+ * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. Mudar o dia já acerta o `NN` dos
+ * arquivos; "Organizar nomes" passa a pasta inteira para o padrão `NN - LL Formato – Tema` (com prévia e desfazer).
  */
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -154,7 +155,14 @@ export function MonthPanel() {
   );
 }
 
-interface PiecesData { dir: string | null; exists: boolean; pieces: MonthPiece[]; posts: ContentPost[]; postDays: number[]; plan: { plan: RenamePlan[]; skipped: string[] } }
+interface PiecesData { dir: string | null; exists: boolean; pieces: MonthPiece[]; posts: ContentPost[]; postDays: number[] }
+
+/** Tema para o carrossel: sem o nome do arquivo da câmera (`Torta de abacaxi – _SJR0061` → `Torta de abacaxi`). */
+export const carouselTheme = (t: string) => t.replace(/\s+[–-]\s+(?:_?[A-Z]{2,4}_?\d{3,6}|DSC\w*|IMG\w*)(?:\s+[–-]\s+.*)?$/i, '').trim() || t;
+/** O que dizer depois de uma mudança de dia que renomeou arquivos. */
+export const renamedText = (r: { renamed: RenamePlan[]; nameError?: string }) => r.nameError ? ` Os nomes dos arquivos não mudaram (${r.nameError}); use "Organizar nomes" depois.`
+  : r.renamed.length ? ` ${r.renamed.length} arquivo${r.renamed.length === 1 ? ' renomeado' : 's renomeados'} na pasta.` : '';
+export interface MoveResult { id: string | null; renamed: RenamePlan[]; skipped: string[]; nameError?: string }
 
 export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: MonthRow; mes: string; label: string; onBack: () => void; onShift: (n: number) => void }) {
   const { office, monthsRev, notify } = useStore();
@@ -185,7 +193,10 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
   const assign = async (p: MonthPiece, date: string | null) => {
     if (!can) return;
     try {
-      await api(`${url}/atribuir`, { body: { files: p.files, date, format: p.format, theme: p.theme, posted: p.posted } });
+      const r = await api<MoveResult>(`${url}/mover`, { body: { itens: [{ files: p.files, date, format: p.format, theme: p.theme, posted: p.posted }] } });
+      if (r.id) setLastUndo(r.id);
+      const text = renamedText(r).trim();
+      if (text) notify(text);
     } catch (e) { notify((e as Error).message); }
   };
   /** o arrastar do controle: escolher o dia do mês (ou tirar do calendário) numa lista */
@@ -202,18 +213,8 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
       onPick: (v) => { if ((v || null) !== (p.date ?? null)) assign(p, v || null); },
     });
   };
-  const apply = async () => {
-    try {
-      const r = await api<{ id: string | null; renamed: RenamePlan[]; skipped: string[] }>(`${url}/aplicar`, { body: {} });
-      setPreview(false);
-      setLastUndo(r.id);
-      notify(r.renamed.length ? `${r.renamed.length} arquivos renomeados na pasta do mês.` : 'A pasta já estava no padrão.');
-    } catch (e) { notify((e as Error).message); }
-  };
-  /** tema sugerido: o da primeira peça, sem o nome do arquivo da câmera (`Torta de abacaxi – _SJR0061` → `Torta de abacaxi`) */
-  const themeOf = (p: MonthPiece) => p.theme.replace(/\s+[–-]\s+(?:_?[A-Z]{2,4}_?\d{3,6}|DSC\w*|IMG\w*)(?:\s+[–-]\s+.*)?$/i, '').trim() || p.theme;
   const toggle = (p: MonthPiece) => {
-    if (!sel.length) setCarTheme(themeOf(p));
+    if (!sel.length) setCarTheme(carouselTheme(p.theme));
     setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
   };
   const merge = async () => {
@@ -231,7 +232,7 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
   };
   const undo = async () => {
     if (!lastUndo) return;
-    try { const r = await api<{ undone: number }>(`/api/offices/${office!.id}/renomeacoes/${lastUndo}/desfazer`, { body: {} }); setLastUndo(null); notify(`${r.undone} nomes voltaram ao que eram.`); }
+    try { const r = await api<{ undone: number }>(`/api/offices/${office!.id}/renomeacoes/${lastUndo}/desfazer`, { body: {} }); setLastUndo(null); notify(r.undone ? `Desfeito: ${r.undone} nome${r.undone === 1 ? '' : 's'} de volta.` : 'Desfeito.'); }
     catch (e) { notify((e as Error).message); }
   };
 
@@ -295,21 +296,14 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
         </div>
         <div className="row gap">
           {d?.dir && desktop && <button className="small" onClick={() => desktop!.openPath(d.dir!)}><FolderOpen size={14} /> Abrir pasta</button>}
-          {lastUndo && <button className="small" onClick={undo}><RotateCcw size={14} /> Desfazer nomes</button>}
-          {can && <button className="small primary" disabled={!d?.plan.plan.length} onClick={() => setPreview(true)} title="Renomeia os arquivos no padrão do squad"><Wand2 size={14} /> Aplicar na pasta{d?.plan.plan.length ? ` (${d.plan.plan.length})` : ''}</button>}
+          {lastUndo && <button className="small" onClick={undo}><RotateCcw size={14} /> Desfazer</button>}
+          {can && d?.exists && <button className="small primary" onClick={() => setPreview(true)} title="Renomeia a pasta do mês no padrão, na ordem do calendário"><Wand2 size={14} /> Organizar nomes</button>}
         </div>
       </div>
       {d && !d.exists && <p className="muted">A pasta do mês ainda não existe: {d.dir ?? 'Drive não configurado'}.</p>}
 
-      {preview && d && (
-        <div className="card rename-preview">
-          <div className="card-head"><h4>Prévia dos nomes ({d.plan.plan.length})</h4><button className="small" onClick={() => setPreview(false)}>Cancelar</button></div>
-          <ul>{d.plan.plan.map((r) => <li key={r.from}><s className="muted">{base(r.from)}</s> → {base(r.to)}</li>)}</ul>
-          {!!d.plan.skipped.length && <p className="muted">Ficam como estão: {d.plan.skipped.join(' · ')}</p>}
-          <p className="muted">Nada é apagado nem muda de pasta. Depois dá para desfazer.</p>
-          <button className="primary" onClick={apply}>Renomear {d.plan.plan.length} arquivos</button>
-        </div>
-      )}
+      {preview && <OrderNamesDialog officeId={office!.id} clientId={row.client.id} clientName={row.client.name} mes={mes} onClose={() => setPreview(false)}
+        onDone={(id, text) => { setPreview(false); setLastUndo(id); notify(text); }} />}
 
       <div className="org-body">
         <aside
@@ -317,7 +311,7 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
           onDragOver={(e) => drag && e.preventDefault()} onDrop={() => { if (drag?.date) assign(drag, null); setDrag(null); }}
         >
           <h4><CalendarDays size={14} /> Sem data ({undated.length})</h4>
-          <p className="muted small-print">Arraste a peça para o dia do post. Para tirar do calendário, use o × na peça ou arraste de volta para cá. Para um carrossel, marque as fotos na ordem das lâminas.</p>
+          <p className="muted small-print">Arraste a peça para o dia do post: o número no nome do arquivo acompanha a ordem. Para tirar do calendário, use o × na peça ou arraste de volta para cá. Para um carrossel, marque as fotos na ordem das lâminas.</p>
           {!!sel.length && (
             <div className="carousel-bar">
               <b><GalleryHorizontal size={14} /> {sel.length} marcada{sel.length > 1 ? 's' : ''}</b>

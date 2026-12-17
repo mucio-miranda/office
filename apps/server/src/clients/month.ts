@@ -3,12 +3,14 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:f
 import path from 'node:path';
 import type { CheckState, Client, ClientMonth, ContentPost, MonthAuto, MonthCheck, MonthPiece, MonthStep, Office, PostFormat, RenamePlan } from '@office/shared';
 import { CHECK_STATES, MONTH_STEPS } from '@office/shared';
-import { all, insert, now, one, update } from '../db.ts';
+import { all, db, insert, now, one, update } from '../db.ts';
 import { clientDir } from './folder.ts';
 import { clientDriveFolder } from './drive.ts';
 import { clientPaths, layoutMap } from './layout.ts';
 import { safeName } from './deliver.ts';
 import { findMonthDirSync } from '../feed/scan.ts';
+import { moveHashes } from '../feed/hash.ts';
+import { parseFeedName, themeKey } from '../feed/names.ts';
 
 /**
  * Gestão mensal do squad: a checklist de cada cliente no mês e as peças da pasta do mês ligadas às datas do calendário.
@@ -19,7 +21,7 @@ import { findMonthDirSync } from '../feed/scan.ts';
  * Os nomes antigos (`NN AAAA-MM-DD Formato – Tema – LL`, `NN_postado AAAA-MM-DD …`) continuam sendo lidos.
  *   `RESERVAS/`, `DESCARTADAS/`, `ENSAIOS – Mês/` e `VÍDEOS – Mês/` (com `Reels – … .mp4` e a `… – capa.jpg`).
  * A entrega automática da Mesa grava no padrão novo; a de antes de 12/12/2026 (`AAAA-MM-DD Formato – Tema – NN.ext`) também é lida.
- * Trocar nomes ("Aplicar na pasta") só renomeia dentro da própria pasta, nunca sobrescreve e fica registrado para desfazer.
+ * Trocar nomes (order.ts e reorder.ts) só renomeia dentro da própria pasta, nunca sobrescreve e fica registrado para desfazer.
  */
 
 const uid = () => randomBytes(8).toString('hex');
@@ -159,7 +161,7 @@ export function groupPieces(files: string[], posts: (Pick<ContentPost, 'id' | 'f
       g.postId = post.id;
       if (g.number == null) g.number = post.number;
       if (g.loose && post.theme) g.theme = post.theme;
-      // a data do calendário vale mais que a do nome: arrastar para outro dia move a peça antes do "Aplicar na pasta"
+      // a data do calendário vale mais que a do nome: arrastar para outro dia move a peça mesmo antes de o nome acompanhar
       g.date = post.date;
       if (!g.format) g.format = post.format;
       if (post.status === 'postado') g.posted = true;
@@ -177,42 +179,6 @@ export function piecesOf(office: Office, client: Client, month: string) {
   const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', office.id, client.id);
   if (!dir || !existsSync(dir)) return { dir, pieces: [] as MonthPiece[] };
   return { dir, pieces: groupPieces(monthFiles(dir), posts) };
-}
-
-/**
- * Os nomes no padrão do squad para as peças com data. O número que a peça já tem (no nome ou no post do calendário)
- * nunca muda (a equipe decide quando renumerar); quem não tem número ganha o próximo livre, pela ordem das datas. Feed e
- * reels têm numerações separadas. As postadas ganham `_postado`. Nada muda de pasta.
- */
-export function renamePlan(pieces: MonthPiece[]): { plan: RenamePlan[]; skipped: string[] } {
-  // reels (vídeo e capa) ficam na pasta de vídeos, com numeração própria, separada da do feed
-  const video = (p: MonthPiece) => p.files.some((f) => /\.(mp4|mov)$/i.test(f));
-  const ok4 = (p: MonthPiece) => p.date && p.format && (!p.loose || p.postId);
-  const byDate = (a: MonthPiece, b: MonthPiece) => a.date!.localeCompare(b.date!) || (a.number ?? 999) - (b.number ?? 999);
-  const feed = pieces.filter((p) => ok4(p) && !video(p)).sort(byDate);
-  const reels = pieces.filter((p) => ok4(p) && video(p)).sort(byDate);
-  const plan: RenamePlan[] = [];
-  const skipped: string[] = [];
-  let n = Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => p.number ?? 0));
-  for (const p of feed) push(p, p.number ?? ++n, p.posted);
-  let r = Math.max(0, ...pieces.filter(video).map((p) => p.number ?? 0));
-  for (const p of reels) push({ ...p, format: 'reels' }, p.number ?? ++r, p.posted);
-  function push(p: MonthPiece, number: number, isPosted: boolean) {
-    p.files.forEach((f, i) => {
-      const to = path.join(path.dirname(f), squadName({ number, format: p.format!, theme: p.theme }, i, p.files.length, path.extname(f), isPosted));
-      if (path.resolve(to) !== path.resolve(f)) plan.push({ from: f, to });
-    });
-  }
-  // dois arquivos para o mesmo nome, ou nome ocupado por arquivo que não vai sair do lugar
-  const froms = new Set(plan.map((r) => r.from.toLowerCase()));
-  const seen = new Set<string>();
-  const ok = plan.filter((r) => {
-    const t = r.to.toLowerCase();
-    if (seen.has(t) || (existsSync(r.to) && !froms.has(t))) { skipped.push(`${path.basename(r.from)}: ${path.basename(r.to)} já existe`); return false; }
-    seen.add(t);
-    return true;
-  });
-  return { plan: ok, skipped };
 }
 
 /** Executa as trocas em duas fases (nome temporário e depois o final), para que uma cadeia A→B, B→C não colida. */
@@ -234,10 +200,11 @@ export function runRenames(plan: RenamePlan[]) {
     }
     throw e;
   }
+  moveHashes(done);
   return done;
 }
 
-/** Troca os caminhos dos posts do calendário depois de renomear os arquivos. */
+/** Troca os caminhos (e o número, que está no nome) dos posts do calendário depois de renomear os arquivos. */
 export function retargetPosts(officeId: string, clientId: string, renames: RenamePlan[]) {
   const map = new Map(renames.map((r) => [r.from.toLowerCase(), r.to]));
   const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', officeId, clientId);
@@ -245,93 +212,136 @@ export function retargetPosts(officeId: string, clientId: string, renames: Renam
     const fix = (l: string[]) => l.map((f) => map.get(f.toLowerCase()) ?? f);
     const files = fix(p.files), finals = fix(p.finals);
     const deliveries = p.deliveries.map((d) => (map.has(d.to.toLowerCase()) ? { ...d, to: map.get(d.to.toLowerCase())! } : d));
-    if (JSON.stringify([files, finals, deliveries]) !== JSON.stringify([p.files, p.finals, p.deliveries])) update('content_posts', p.id, { files, finals, deliveries });
+    if (JSON.stringify([files, finals, deliveries]) === JSON.stringify([p.files, p.finals, p.deliveries])) continue;
+    const hit = [...p.files, ...p.deliveries.map((d) => d.to)].map((f) => map.get(f.toLowerCase())).find(Boolean);
+    update('content_posts', p.id, { files, finals, deliveries, number: (hit && parseFeedName(hit)?.number) || p.number });
   }
 }
 
-export function applyRenames(office: Office, client: Client, month: string, by: string) {
-  // o nome novo não tem data: a peça com data só no nome antigo é ligada ao calendário antes, para não perder o dia.
-  // Se o calendário já tem esse post (mesmo dia e tema, ainda sem arquivos), os arquivos vão para ele; senão nasce um.
-  const key = (t: string) => safeName(t).toLowerCase().replace(/\s+/g, ' ');
-  const { pieces: before } = piecesOf(office, client, month);
-  for (const p of before) {
-    if (!p.date || !p.format || p.postId || p.loose) continue;
-    const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND date = ?', office.id, client.id, p.date);
-    const same = posts.find((x) => x.status !== 'cancelado' && !x.files.length && !x.deliveries.length && key(x.theme) === key(p.theme));
-    if (same) {
-      update('content_posts', same.id, { files: p.files, ...(same.number == null && p.number != null ? { number: p.number } : {}), updatedAt: now(), updatedBy: by });
-      continue;
-    }
-    const row = assignPiece(office.id, client.id, { files: p.files, date: p.date, format: p.format, theme: p.theme, posted: p.posted }, by);
-    if (row && typeof row !== 'string' && p.number != null) update('content_posts', row.id, { number: p.number });
+/** O que uma mudança no mês pode alterar num post; é o que o desfazer devolve. */
+const TRACKED = ['date', 'format', 'theme', 'number', 'status', 'files', 'finals', 'deliveries', 'scheduledAt'] as const;
+type TrackedKey = (typeof TRACKED)[number];
+type Tracked = Partial<Pick<ContentPost, TrackedKey>>;
+interface PostChange { id: string; created?: boolean; before: Tracked; after: Tracked }
+
+export const postSnapshot = (officeId: string, clientId: string) =>
+  new Map(all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', officeId, clientId).map((p) => [p.id, p]));
+
+/** Registra nomes e posts que mudaram desde `before`, para desfazer tudo junto. Sem mudança, não registra nada. */
+export function saveRenames(officeId: string, clientId: string, month: string, renames: RenamePlan[], before: Map<string, ContentPost>, by: string) {
+  const posts: PostChange[] = [];
+  for (const [id, cur] of postSnapshot(officeId, clientId)) {
+    const old = before.get(id);
+    const keys = TRACKED.filter((k) => !old || JSON.stringify(old[k]) !== JSON.stringify(cur[k]));
+    if (!keys.length) continue;
+    const pick = (p: ContentPost) => Object.fromEntries(keys.map((k) => [k, p[k]])) as Tracked;
+    posts.push({ id, ...(old ? {} : { created: true }), before: old ? pick(old) : {}, after: pick(cur) });
   }
-  const { pieces } = piecesOf(office, client, month);
-  const { plan, skipped } = renamePlan(pieces);
-  if (!plan.length) return { id: null, renamed: [] as RenamePlan[], skipped };
-  const renamed = runRenames(plan);
+  if (!renames.length && !posts.length) return null;
   const id = uid();
-  insert('folder_renames', { id, officeId: office.id, clientId: client.id, month, renames: renamed, createdAt: now(), createdBy: by, undoneAt: null } as never);
-  retargetPosts(office.id, client.id, renamed);
-  return { id, renamed, skipped };
+  insert('folder_renames', { id, officeId, clientId, month, renames, posts, createdAt: now(), createdBy: by, undoneAt: null } as never);
+  return id;
+}
+
+/**
+ * Liga ao calendário a peça que só tinha a data no nome do arquivo. Se o calendário já tem esse post (mesmo dia e tema,
+ * ainda sem arquivos), os arquivos vão para ele; senão nasce um.
+ */
+export function linkPiece(officeId: string, clientId: string, p: { files: string[]; date: string; format: PostFormat; theme: string; number: number | null }, by: string) {
+  const key = (t: string) => safeName(t).toLowerCase().replace(/\s+/g, ' ');
+  const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND date = ?', officeId, clientId, p.date);
+  const same = posts.find((x) => x.status !== 'cancelado' && !x.files.length && !x.deliveries.length && key(x.theme) === key(p.theme));
+  if (same) {
+    update('content_posts', same.id, { files: p.files, ...(same.number == null && p.number != null ? { number: p.number } : {}), updatedAt: now(), updatedBy: by });
+    return;
+  }
+  const row = assignPiece(officeId, clientId, { files: p.files, date: p.date, format: p.format, theme: p.theme }, by);
+  if (row && typeof row !== 'string' && p.number != null) update('content_posts', row.id, { number: p.number });
 }
 
 /**
  * "Juntar como carrossel": as peças escolhidas viram um carrossel só, `NN - LL Carrossel – Tema`, na ordem em que vieram.
- * O número é o menor que as peças já têm; sem número, o próximo livre do feed. Só renomeia dentro da pasta de cada arquivo,
- * nunca sobrescreve e fica registrado para desfazer (mesmo registro do "Aplicar na pasta"). Se uma das peças já está no
- * calendário, o post dela passa a ser o carrossel.
+ * O número é o menor que as peças já têm; sem número, o próximo livre do feed. Com `primary`, a primeira peça manda: o
+ * número e o dia são os dela, e as outras podem estar no calendário (saem de lá). Só renomeia dentro da pasta de cada
+ * arquivo e nunca sobrescreve.
  */
-export function carouselPlan(pieces: MonthPiece[], files: string[], theme: string): { plan: RenamePlan[]; number: number; posted: boolean; postId: string | null } | string {
+export function carouselPlan(pieces: MonthPiece[], files: string[], theme: string, primary = false): { plan: RenamePlan[]; files: string[]; number: number; numbered: boolean; postId: string | null; absorbed: string[] } | string {
   const lower = (s: string) => s.toLowerCase();
-  const want = files.map(lower);
-  const chosen = pieces.filter((p) => p.files.some((f) => want.includes(lower(f))));
-  if (!chosen.length) return 'Essas peças não estão mais na pasta do mês.';
-  const ordered = [...new Set(files.flatMap((f) => chosen.find((p) => p.files.some((x) => lower(x) === lower(f)))?.files ?? []))];
+  const pieceOf = (f: string) => pieces.find((p) => p.files.some((x) => lower(x) === lower(f)));
+  if (files.some((f) => !pieceOf(f))) return 'Uma dessas peças não está mais na pasta do mês. Atualize a página e tente de novo.';
+  const chosen = [...new Set(files.map((f) => pieceOf(f)!))];
+  const ordered = [...new Set(files.flatMap((f) => pieceOf(f)!.files))];
   if (ordered.length < 2) return 'Escolha pelo menos duas imagens para o carrossel.';
   if (ordered.some((f) => !/\.(png|jpe?g|webp|heic|heif)$/i.test(f))) return 'Carrossel é só de imagens: tire o vídeo da seleção.';
   if (ordered.length > 20) return 'O Instagram aceita até 20 lâminas por carrossel.';
+  if (new Set(ordered.map((f) => lower(path.dirname(f)))).size > 1) return 'As peças do carrossel precisam estar na mesma pasta.';
   const posted = chosen.every((p) => p.posted);
   if (!posted && chosen.some((p) => p.posted)) return 'Não dá para juntar peça postada com peça que ainda não foi ao ar.';
+  // "com assinatura" e "sem logo" da mesma lâmina virariam duas lâminas repetidas
+  const seen = new Set<string>();
+  for (const f of ordered) {
+    const p = parseFeedName(f);
+    if (!p) continue;
+    const k = `${p.number}|${themeKey(p.theme)}|${p.slide ?? ''}`;
+    if (p.variant && seen.has(k)) return `${path.basename(f)} é outra versão de uma lâmina que já está no carrossel: deixe só uma versão na pasta antes de juntar.`;
+    seen.add(k);
+  }
   const posts = [...new Set(chosen.map((p) => p.postId).filter(Boolean))] as string[];
-  if (posts.length > 1) return 'Mais de uma dessas peças já está no calendário: tire as outras do calendário antes de juntar.';
+  if (posts.length > 1 && !primary) return 'Mais de uma dessas peças já está no calendário: tire as outras do calendário antes de juntar.';
+  const postId = primary ? chosen[0].postId : posts[0] ?? null;
   const name = safeName(theme).trim();
   if (!name) return 'Dê um tema ao carrossel.';
   const video = (p: MonthPiece) => p.files.some((f) => /\.(mp4|mov)$/i.test(f));
-  const own = chosen.map((p) => p.number).filter((n): n is number => n != null);
-  const number = own.length ? Math.min(...own) : Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => p.number ?? 0)) + 1;
-  const plan = ordered.map((f, i) => ({ from: f, to: path.join(path.dirname(f), squadName({ number, format: 'carrossel', theme: name }, i, ordered.length, path.extname(f), posted)) }))
-    .filter((r) => path.resolve(r.to) !== path.resolve(r.from));
+  const numberOf = (p: MonthPiece) => parseFeedName(p.files[0])?.number ?? p.number;
+  const own = (primary ? chosen.slice(0, 1) : chosen).map(numberOf).filter((n): n is number => n != null);
+  const number = own.length ? Math.min(...own) : Math.max(0, ...pieces.filter((p) => !video(p)).map((p) => numberOf(p) ?? 0)) + 1;
+  const targets = ordered.map((f, i) => path.join(path.dirname(f), squadName({ number, format: 'carrossel', theme: name }, i, ordered.length, path.extname(f), posted)));
+  const plan = ordered.map((from, i) => ({ from, to: targets[i] })).filter((r) => path.resolve(r.to) !== path.resolve(r.from));
   const froms = new Set(plan.map((r) => lower(r.from)));
   const taken = plan.find((r) => existsSync(r.to) && !froms.has(lower(r.to)));
   if (taken) return `${path.basename(taken.to)} já existe na pasta: troque o tema.`;
-  return { plan, number, posted, postId: posts[0] ?? null };
+  return { plan, files: targets, number, numbered: !own.length, postId, absorbed: posts.filter((id) => id !== postId) };
 }
 
-export function mergeCarousel(office: Office, client: Client, month: string, files: string[], theme: string, by: string) {
+/** Junta de verdade: renomeia e acerta os posts. Quem chama grava o registro para desfazer (`saveRenames`). */
+export function mergeCarousel(office: Office, client: Client, month: string, files: string[], theme: string, primary: boolean, by: string) {
   const { pieces } = piecesOf(office, client, month);
-  const res = carouselPlan(pieces, files, theme);
+  const res = carouselPlan(pieces, files, theme, primary);
   if (typeof res === 'string') return res;
-  const renamed = res.plan.length ? runRenames(res.plan) : [];
-  const id = renamed.length ? uid() : null;
-  if (id) insert('folder_renames', { id, officeId: office.id, clientId: client.id, month, renames: renamed, createdAt: now(), createdBy: by, undoneAt: null } as never);
-  retargetPosts(office.id, client.id, renamed);
-  if (res.postId) {
-    const map = new Map(renamed.map((r) => [r.from.toLowerCase(), r.to]));
-    const all2 = res.plan.length ? res.plan.map((r) => map.get(r.from.toLowerCase()) ?? r.from) : files;
-    update('content_posts', res.postId, { files: all2, format: 'carrossel', theme: safeName(theme).trim().slice(0, 200), number: res.number, updatedAt: now(), updatedBy: by });
+  for (const id of res.absorbed) {
+    const p = one<ContentPost>('SELECT * FROM content_posts WHERE id = ?', id);
+    if (p?.status === 'programado') return `"${p.theme}" já está agendado: desmarque o agendamento dele antes de juntar.`;
   }
-  return { id, renamed, number: res.number };
+  const renamed = res.plan.length ? runRenames(res.plan) : [];
+  retargetPosts(office.id, client.id, renamed);
+  const at = { updatedAt: now(), updatedBy: by };
+  // a peça absorvida virou lâmina: o post dela sai do calendário sem levar os arquivos
+  for (const id of res.absorbed) update('content_posts', id, { status: 'cancelado', files: [], deliveries: [], ...at });
+  if (res.postId) update('content_posts', res.postId, { files: res.files, format: 'carrossel', theme: safeName(theme).trim().slice(0, 200), number: res.number, ...at });
+  return { renamed, number: res.number, numbered: res.numbered, files: res.files };
 }
 
 export function undoRenames(officeId: string, id: string) {
-  const row = one<{ id: string; clientId: string; renames: RenamePlan[]; undoneAt: string | null }>('SELECT * FROM folder_renames WHERE id = ? AND office_id = ?', id, officeId);
+  const row = one<{ id: string; clientId: string; renames: RenamePlan[]; posts: PostChange[]; undoneAt: string | null }>('SELECT * FROM folder_renames WHERE id = ? AND office_id = ?', id, officeId);
   if (!row) return 'Registro não encontrado.';
   if (row.undoneAt) return 'Essas trocas já foram desfeitas.';
   const back = row.renames.map((r) => ({ from: r.to, to: r.from }));
-  const blocked = back.find((r) => !existsSync(r.from) || existsSync(r.to));
+  const froms = new Set(back.map((r) => r.from.toLowerCase()));
+  // numa troca (03 vira 04 e 04 vira 03) o nome antigo está ocupado por um arquivo que também volta
+  const blocked = back.find((r) => !existsSync(r.from) || (existsSync(r.to) && !froms.has(r.to.toLowerCase())));
   if (blocked) return `Não dá para desfazer: ${path.basename(blocked.from)} mudou de lugar ou ${path.basename(blocked.to)} já existe.`;
-  runRenames(back);
+  // o post volta ao que era campo por campo, e só no que ninguém mexeu depois
+  const cur = postSnapshot(officeId, row.clientId);
+  const same = (p: ContentPost, c: PostChange, k: TrackedKey) => JSON.stringify(p[k]) === JSON.stringify(c.after[k]);
+  const changes = row.posts.flatMap((c) => { const p = cur.get(c.id); return p ? [{ c, p }] : []; });
+  const restore = changes.filter(({ c }) => !c.created)
+    .map(({ c, p }) => ({ id: c.id, patch: Object.fromEntries((Object.keys(c.before) as TrackedKey[]).filter((k) => same(p, c, k)).map((k) => [k, c.before[k]])) }));
+  const gone = changes.filter(({ c, p }) => c.created && !p.caption && TRACKED.every((k) => same(p, c, k))).map(({ c }) => c.id);
+  if (back.length) runRenames(back);
   retargetPosts(officeId, row.clientId, back);
+  for (const r of restore) update('content_posts', r.id, { ...r.patch, updatedAt: now() });
+  // o post que a própria ação criou (a peça não tinha dia) some do banco, e a peça volta a ficar sem dia
+  for (const pid of gone) db.prepare('DELETE FROM content_posts WHERE id = ? AND office_id = ?').run(pid, officeId);
   update('folder_renames', id, { undoneAt: now() });
   return { undone: back.length };
 }
@@ -340,7 +350,10 @@ export function undoRenames(officeId: string, id: string) {
 export function assignPiece(officeId: string, clientId: string, input: { files: string[]; date: string | null; format?: PostFormat | null; theme: string; posted?: boolean }, by: string) {
   const lower = (s: string) => s.toLowerCase();
   const posts = all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', officeId, clientId);
-  const cur = posts.find((p) => p.files.some((pf) => input.files.some((f) => lower(f) === lower(pf))));
+  const has = (list: string[]) => list.some((pf) => input.files.some((f) => lower(f) === lower(pf)));
+  // o post vivo vale mais que o cancelado; peça entregue pela Mesa é achada pelo caminho da entrega
+  const linked = posts.filter((p) => has(p.files) || has(p.deliveries.map((d) => d.to)));
+  const cur = linked.find((p) => p.status !== 'cancelado') ?? linked[0];
   if (input.date === null) {
     if (!cur) {
       // peça com data só no nome do arquivo: um post cancelado guarda que ela saiu do calendário
@@ -360,13 +373,13 @@ export function assignPiece(officeId: string, clientId: string, input: { files: 
   const format = input.format ?? cur?.format ?? 'estatico';
   if (cur) {
     const status = cur.status === 'cancelado' ? (input.posted ? 'postado' : 'drive') : cur.status;
-    update('content_posts', cur.id, { date: input.date, files: input.files, format, status, updatedAt: now(), updatedBy: by });
+    update('content_posts', cur.id, { date: input.date, ...(has(cur.files) ? { files: input.files } : {}), format, status, updatedAt: now(), updatedBy: by });
     return one<ContentPost>('SELECT * FROM content_posts WHERE id = ?', cur.id)!;
   }
   // a peça já está na pasta do mês: está pronta (tunning feito); postada se veio de POSTADOS
   const row: ContentPost = {
     id: uid(), officeId, clientId, demandId: null, date: input.date, format, theme: input.theme.slice(0, 200) || 'Sem tema',
-    caption: '', notes: '', number: null, status: input.posted ? 'postado' : 'drive', tunning: 'feito', files: input.files,
+    caption: '', notes: '', number: parseFeedName(input.files[0])?.number ?? null, status: input.posted ? 'postado' : 'drive', tunning: 'feito', files: input.files,
     workDir: null, finals: [], deliveries: [], updatedAt: now(), updatedBy: by,
   };
   insert('content_posts', row as never);

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 // month.ts usa o banco: aponta a pasta de dados para um lugar descartável antes de importar
 process.env.OFFICE_DATA = mkdtempSync(path.join(tmpdir(), 'office-mes-db-'));
-const { carouselPlan, groupPieces, monthFiles, parseName, renamePlan, runRenames, squadName } = await import('./month.ts');
+const { carouselPlan, groupPieces, monthFiles, parseName, runRenames, squadName } = await import('./month.ts');
 
 test('lê os nomes do padrão do squad, da entrega da Mesa e da pasta de vídeos', () => {
   assert.deepEqual(parseName('06 2026-11-16 Carrossel – Clareamento mitos e verdades – 02.png'),
@@ -56,33 +56,12 @@ test('agrupa as lâminas em peças, marca as postadas e liga ao post do calendá
   assert.match(reels.files[0], /\.mp4$/, 'o vídeo vem antes da capa');
 });
 
-test('o plano numera pela data, mantém as postadas e não troca vídeos', () => {
-  const d = 'X:/mes';
-  const pieces = groupPieces([
-    `${d}/POSTADOS/01_postado 2026-11-02 Estático – Gengiva.png`,
-    `${d}/09 2026-11-25 Estático – Por tras.png`,
-    `${d}/07 2026-11-18 Carrossel – Limpeza – 01.png`, `${d}/07 2026-11-18 Carrossel – Limpeza – 02.png`,
-    `${d}/VÍDEOS – Novembro/Reels – VIDEO 01 - Juri.mp4`,
-  ]);
-  pieces.find((p) => p.format === 'reels')!.date = '2026-11-20';
-  const { plan, skipped } = renamePlan(pieces);
-  const names = plan.map((r) => path.basename(r.to));
-  // números existentes ficam; o nome antigo (com data) passa para o novo (ordem primeiro, sem data)
-  assert.deepEqual(names, ['01_postado Estático – Gengiva.png', '07 - 01 Carrossel – Limpeza.png', '07 - 02 Carrossel – Limpeza.png', '09 Estático – Por tras.png', '01 Reels – VIDEO 01 - Juri.mp4']);
-  assert.equal(skipped.length, 0);
-  // sem número e sem data no nome: ganha a data do post e o próximo número livre; postada sem _postado ganha o sufixo
-  const more = groupPieces([`${d}/09 Estático – Por tras.png`, `${d}/consulta-1.png`, `${d}/consulta-2.png`, `${d}/POSTADOS/04 2026-11-03 Estático – Gengiva.png`],
-    [{ id: 'p1', files: [`${d}/consulta-1.png`], date: '2026-11-27', format: 'carrossel', theme: 'Consulta', number: null, status: 'drive' }]);
-  more.find((p) => p.theme === 'Por tras')!.date = '2026-11-25';
-  assert.deepEqual(renamePlan(more).plan.map((r) => path.basename(r.to)), [
-    '04_postado Estático – Gengiva.png',
-    '10 - 01 Carrossel – Consulta.png', '10 - 02 Carrossel – Consulta.png',
-  ]);
+test('nome no padrão do squad', () => {
   assert.equal(squadName({ number: 4, format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado Estático – A B teste.png');
   assert.equal(squadName({ number: 3, format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), '03 - 02 Carrossel – Mitos.png');
 });
 
-test('transição NN - LL - data (dezembro de 2026) e reels soltos ligados ao calendário viram o padrão novo', () => {
+test('transição NN - LL - data (dezembro de 2026) e reels soltos se ligam ao calendário', () => {
   const d = 'X:/mes', v = `${d}/VÍDEOS – Dezembro`;
   assert.deepEqual(parseName('01 - 03 - 2026-12-12 Carrossel – Porto Resort 3 vem aí.jpg'),
     { number: 1, posted: false, date: '2026-12-12', format: 'carrossel', theme: 'Porto Resort 3 vem aí', slide: 3 });
@@ -96,9 +75,6 @@ test('transição NN - LL - data (dezembro de 2026) e reels soltos ligados ao ca
     { id: 'r1', files: [`${v}/09.12 - PORTO RESORT - VOCE SABIA - FERNANDA.mp4`], date: '2026-12-09', format: 'reels', theme: 'Porto Resort - Você sabia?', number: 1, status: 'drive' },
   ]);
   assert.equal(pieces.find((p) => p.postId === 'c1')?.files.length, 2, 'ligado pela entrega da Mesa');
-  assert.deepEqual(renamePlan(pieces).plan.map((r) => path.basename(r.to)), [
-    '01 - 01 Carrossel – Porto vem aí.jpg', '01 - 02 Carrossel – Porto vem aí.jpg', '04 - 01 Carrossel – Premium.jpg', '01 Reels – Porto Resort - Você sabia.mp4',
-  ]);
 });
 
 test('renomeia em duas fases (troca em cadeia) sem perder arquivo', () => {

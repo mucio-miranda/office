@@ -13,7 +13,7 @@ import path from 'node:path';
 import { homedir, networkInterfaces, tmpdir } from 'node:os';
 import { APPROVAL_MARKER, POST_FORMATS, POST_STATUSES, MONTH_STEPS, CHECK_STATES, MONTH_STEP_LABEL,
   BRIEFING_FIELDS, DEMAND_COLUMNS, MAX_CUSTOM_ROOMS, NETWORKS, annexRect, basePlanProblem, buildingOf, planProblem, roomRect, type BaseRoomRect, type Rect, PROCESSES, WALL_TYPES, processById, uid,
-  type AgentJob, type AgentProfile, type Worker, type DirectMessage, type HelperRequest, type CalendarEvent, type Client, type CustomRoom, type Demand, type JobMessage, type Learning, type Member, type Office, type Transaction, type User,
+  type AgentJob, type AgentProfile, type Worker, type DirectMessage, type HelperRequest, type CalendarEvent, type Client, type ContentPost, type CustomRoom, type Demand, type JobMessage, type Learning, type Member, type Office, type Transaction, type User,
 } from '@office/shared';
 import { all, db, insert, logActivity, now, one, update } from '../db.ts';
 import {
@@ -43,7 +43,8 @@ import { runGit } from '../agents/gitLocal.ts';
 import { disconnectDriveApi, driveApiStatus, driveCopyStatus, driveLoginUrl, finishDriveLogin, getDriveCopy, makeShortcut, redirectUri, setDriveApiClient, startDriveCopy, waitDriveCopy } from '../clients/googleDrive.ts';
 import { addClientRef, addNicheRef, fetchImage, removeClientRef, removeNicheRef, setNicheFont } from '../clients/references.ts';
 import { clientDir, ensureStructure, folderName, indexClient, insideDir } from '../clients/folder.ts';
-import { applyRenames, assignPiece, autoOf, isMonth, mergeCarousel, monthOf, piecesOf, renamePlan, saveCheck, undoRenames } from '../clients/month.ts';
+import { autoOf, isMonth, monthOf, piecesOf, saveCheck, undoRenames } from '../clients/month.ts';
+import { changeDates, joinCarousel, movePieces, organizeNames } from '../clients/reorder.ts';
 import { thumbOf } from '../clients/thumb.ts';
 import { RAW, rawPreview } from '../clients/raw.ts';
 import { HEIC, heicJpeg } from '../clients/heic.ts';
@@ -1211,8 +1212,20 @@ export async function api(app: FastifyInstance) {
       if (!['pronto', 'agendado', 'postado'].includes(b.state)) return reply.code(400).send({ error: 'Estado inválido.' });
       const files = Array.isArray(b.files) ? b.files.map(String).slice(0, 40) : [];
       if (files.some((f) => !inside(officeId, f))) return reply.code(403).send({ error: 'Arquivo fora das pastas do escritório.' });
+      const by = `user:${req.user.id}`;
+      const input = { ...b, files, theme: String(b.theme ?? '').slice(0, 200) };
       try {
-        return schedule(officeId, b.clientId, { ...b, files, theme: String(b.theme ?? '').slice(0, 200) }, `user:${req.user.id}`);
+        const old = b.postId ? one<ContentPost>('SELECT * FROM content_posts WHERE id = ? AND office_id = ?', b.postId, officeId) : null;
+        // postado vai para POSTADOS com o número que tem; mudar o dia do que ainda vai ao ar acerta a ordem nos nomes
+        if (b.state === 'postado' || old?.status === 'postado' || old?.date === b.date || !files.length) return schedule(officeId, b.clientId, input, by);
+        const office = one<Office>('SELECT * FROM offices WHERE id = ?', officeId)!;
+        const client = one<Client>('SELECT * FROM clients WHERE id = ?', b.clientId)!;
+        let saved: ReturnType<typeof schedule> | undefined;
+        const res = await changeDates(office, client, String(b.date).slice(0, 7), null, files, by, () => { saved = schedule(officeId, client.id, input, by); return null; });
+        if (typeof res === 'string') return reply.code(409).send({ error: res });
+        invalidate(officeId, 'posts');
+        invalidate(officeId, 'months');
+        return { ...saved, ...one<ContentPost>('SELECT * FROM content_posts WHERE id = ?', saved!.id), renamed: res.renamed.length, renameId: res.id, nameError: res.nameError };
       } catch (e) { return reply.code(409).send({ error: (e as Error).message }); }
     });
     // conferência no Instagram: um funcionário com o Chrome compara o perfil de cada cliente com as peças do mês
@@ -1301,43 +1314,52 @@ export async function api(app: FastifyInstance) {
       if (!c) return;
       const { dir, pieces } = piecesOf(c.office, c.client, c.mes);
       const posts = postsOf(c.officeId, c.client.id, c.mes).filter((p) => p.status !== 'cancelado');
-      return { dir, exists: !!dir && existsSync(dir), pieces, posts, postDays: c.client.postDays ?? [1, 3, 5], plan: renamePlan(pieces) };
+      return { dir, exists: !!dir && existsSync(dir), pieces, posts, postDays: c.client.postDays ?? [1, 3, 5] };
     });
-    r.post('/api/offices/:officeId/clients/:id/mes/:mes/atribuir', async (req, reply) => {
+    const until = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+    const monthChanged = (officeId: string) => { invalidate(officeId, 'posts'); invalidate(officeId, 'months'); };
+    // mudar o dia (duas peças quando trocam de lugar): salva no calendário e o NN dos arquivos acompanha
+    r.post('/api/offices/:officeId/clients/:id/mes/:mes/mover', async (req, reply) => {
       const c = monthCtx(req, reply, true);
       if (!c) return;
-      const b = body(z.object({ files: z.array(z.string().max(600)).min(1).max(40), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), format: z.enum(POST_FORMATS).nullable().optional(), theme: z.string().max(200), posted: z.boolean().optional() }), req, reply);
+      const item = z.object({ files: z.array(z.string().max(600)).min(1).max(40), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), format: z.enum(POST_FORMATS).nullable().optional(), theme: z.string().max(200), posted: z.boolean().optional() });
+      const b = body(z.object({ itens: z.array(item).min(1).max(2), ate: until }), req, reply);
       if (!b) return;
-      if (!b.files.every((f) => inside(c.officeId, f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais.' });
-      const res = assignPiece(c.officeId, c.client.id, b, `user:${req.user.id}`);
+      if (!b.itens.every((i) => i.files.every((f) => inside(c.officeId, f) && existsSync(f)))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais. Atualize a página.' });
+      const res = await movePieces(c.office, c.client, c.mes, b.ate ?? null, b.itens, `user:${req.user.id}`);
       if (typeof res === 'string') return reply.code(409).send({ error: res });
-      invalidate(c.officeId, 'posts');
-      invalidate(c.officeId, 'months');
-      return { post: res };
+      if (res.renamed.length) logActivity(c.officeId, `user:${req.user.id}`, 'mudou a ordem do mês', `${c.client.name} ${c.mes}: ${res.renamed.length} arquivos renomeados`);
+      monthChanged(c.officeId);
+      return res;
     });
-    r.post('/api/offices/:officeId/clients/:id/mes/:mes/aplicar', async (req, reply) => {
+    // "Organizar nomes": a pasta do mês na ordem do calendário (com `previa`, só mostra o que mudaria)
+    r.post('/api/offices/:officeId/clients/:id/mes/:mes/ordenar', async (req, reply) => {
       const c = monthCtx(req, reply, true);
       if (!c) return;
+      const b = body(z.object({ previa: z.boolean().default(false), ate: until }), req, reply);
+      if (!b) return;
       try {
-        const res = applyRenames(c.office, c.client, c.mes, `user:${req.user.id}`);
-        if (res.renamed.length) logActivity(c.officeId, `user:${req.user.id}`, 'organizou a pasta do mês', `${c.client.name} ${c.mes}: ${res.renamed.length} arquivos renomeados`);
-        invalidate(c.officeId, 'posts');
-        invalidate(c.officeId, 'months');
+        const res = await organizeNames(c.office, c.client, c.mes, b.ate ?? null, `user:${req.user.id}`, b.previa);
+        if (typeof res === 'string') return reply.code(409).send({ error: res });
+        if (!b.previa && res.renamed.length) {
+          logActivity(c.officeId, `user:${req.user.id}`, 'organizou a pasta do mês', `${c.client.name} ${c.mes}: ${res.renamed.length} arquivos renomeados`);
+          monthChanged(c.officeId);
+        }
         return res;
       } catch (e) { return reply.code(409).send({ error: `Nada mudou: ${(e as Error).message}` }); }
     });
     r.post('/api/offices/:officeId/clients/:id/mes/:mes/carrossel', async (req, reply) => {
       const c = monthCtx(req, reply, true);
       if (!c) return;
-      const b = body(z.object({ files: z.array(z.string().max(600)).min(2).max(40), theme: z.string().min(1).max(120) }), req, reply);
+      // `principal`: o primeiro arquivo é do post clicado no calendário, que fica com o dia e o número dele
+      const b = body(z.object({ files: z.array(z.string().max(600)).min(2).max(40), theme: z.string().min(1).max(200), principal: z.boolean().default(false), ate: until }), req, reply);
       if (!b) return;
-      if (!b.files.every((f) => inside(c.officeId, f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais.' });
+      if (!b.files.every((f) => inside(c.officeId, f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais. Atualize a página.' });
       try {
-        const res = mergeCarousel(c.office, c.client, c.mes, b.files, b.theme, `user:${req.user.id}`);
+        const res = await joinCarousel(c.office, c.client, c.mes, b.ate ?? null, b.files, b.theme, b.principal, `user:${req.user.id}`);
         if (typeof res === 'string') return reply.code(409).send({ error: res });
-        logActivity(c.officeId, `user:${req.user.id}`, 'juntou um carrossel', `${c.client.name} ${c.mes}: ${String(res.number).padStart(2, '0')} ${b.theme} (${b.files.length} arquivos)`);
-        invalidate(c.officeId, 'posts');
-        invalidate(c.officeId, 'months');
+        logActivity(c.officeId, `user:${req.user.id}`, 'juntou um carrossel', `${c.client.name} ${c.mes}: ${String(res.number).padStart(2, '0')} ${b.theme} (${res.files.length} lâminas)`);
+        monthChanged(c.officeId);
         return res;
       } catch (e) { return reply.code(409).send({ error: `Nada mudou: ${(e as Error).message}` }); }
     });

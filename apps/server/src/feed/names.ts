@@ -111,11 +111,15 @@ export function parseFeedName(file: string, ctx: { year: number; month: number }
     if (/^capa$/i.test(last)) { out.cover = true; parts.pop(); continue; }
     if (/^final$/i.test(last) && VIDEO.test(ext)) { parts.pop(); continue; }
     if (VARIANT_RE.test(last)) { out.variant = out.variant ? `${last} ${out.variant}` : last; parts.pop(); continue; }
+    // "Carrossel - Tema - 2 - Título da lâmina"
+    if (out.format === 'carrossel' && out.slide == null && parts.length > 2 && /^\d{1,2}$/.test(parts[parts.length - 2]) && !/^\d{1,2}$/.test(last)) { out.slide = String(Number(parts[parts.length - 2])); parts.splice(-2); continue; }
+    if ((m = last.match(/^(?:slide|l[aâ]mina|card)[\s-]*(\d{1,2})$/i)) && out.slide == null) { out.slide = String(Number(m[1])); parts.pop(); continue; }
     if (/^\d{1,2}$/.test(last) && out.slide == null) { out.slide = String(Number(last)); parts.pop(); continue; }
     if ((m = last.match(/^op[cç][aã]o\s+(.+)$/i)) && out.slide == null) { out.slide = `opção ${m[1]}`; parts.pop(); continue; }
     break;
   }
-  let theme = parts.join(' – ');
+  // "Fui intimado – Fui intimado": o tema repetido pela pasta e pelo arquivo
+  let theme = parts.filter((x, i) => !i || themeKey(x) !== themeKey(parts[i - 1])).join(' – ');
   // "Tema v2" no fim
   if ((m = theme.match(/^(.+?)\s+(v\d+)$/i))) { theme = m[1]; out.variant = out.variant ?? m[2]; }
   // carrossel sem número: "Cardápio de Natal 01 capa"

@@ -58,6 +58,18 @@ export async function hashFile(file: string): Promise<string | null> {
   return h;
 }
 
+/** Arquivo só renomeado é a mesma imagem: leva a impressão junto, sem baixar tudo do Drive de novo. */
+export function moveHashes(renames: { from: string; to: string }[]) {
+  const c = loadCache();
+  for (const r of renames) {
+    let st;
+    try { st = statSync(r.to); } catch { continue; }
+    const key = (f: string) => `${path.resolve(f).toLowerCase()}|${st.size}|${Math.round(st.mtimeMs)}`;
+    if (key(r.from) in c) { c[key(r.to)] = c[key(r.from)]; dirty = true; }
+  }
+  saveHashCache();
+}
+
 /** Impressão de uma imagem já baixada (miniatura do feed). */
 export async function hashBuffer(buf: Buffer) {
   const px = await ffmpegGray(['-v', 'error', '-i', 'pipe:0', '-frames:v', '1', '-vf', FILTER, '-f', 'rawvideo', '-'], buf);

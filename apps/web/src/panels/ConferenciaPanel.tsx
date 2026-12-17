@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, Plus, RefreshCw, RotateCcw, Wand2, X } from 'lucide-react';
 import { MONTH_STEPS, MONTH_STEP_LABEL, canWork, type MonthRow } from '@office/shared';
-import { MonthOrganizer, StepPill } from './MonthPanel';
+import { MonthOrganizer, StepPill, carouselTheme, renamedText, type MoveResult } from './MonthPanel';
+import { OrderNamesDialog } from './OrderNames';
 import { PostsPanel } from './PostsPanel';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
@@ -12,7 +13,8 @@ import { desktop } from '../lib/desktop';
  * Conteúdo do mês (antes: Gestão do mês, Posts e Conferência de feed, três páginas com o mesmo objetivo). Segue o
  * processo da casa (skill start-conteudo): etapas do mês por cliente, o que está pronto no Drive, o que falta agendar e o
  * que já saiu no feed real do Instagram, dia útil por dia útil, por squad. Só o conteúdo decide (a arte aparece ou não no perfil); a data do nome do arquivo e a pasta POSTADO não contam.
- * Calculado pelo servidor, sem IA. Mover arquivo sempre com prévia (organizar.py) e confirmação.
+ * Calculado pelo servidor, sem IA. Mover arquivo de pasta sempre com prévia (organizar.py) e confirmação. O nome acompanha
+ * o calendário: mudar o dia ou juntar um carrossel renomeia na hora (com desfazer); "Organizar nomes" acerta a pasta toda.
  */
 
 type Letter = 'E' | 'C' | 'R';
@@ -75,16 +77,22 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [drag, setDrag] = useState<{ client: string; pieceKey: string; day: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [view, setView] = useState<{ c: ClientRep; it: Cell; day: string } | null>(null);
+  // última mudança que mexeu em nomes ou datas, para desfazer; e o cliente que está sendo renomeado agora
+  const [undo, setUndo] = useState<{ id: string; text: string } | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [ordering, setOrdering] = useState<ClientRep | null>(null);
   const [savedTab, setTab] = usePersisted<string>('office.conf.aba', 'geral');
   const tab = savedTab === 'clientes' ? 'geral' : savedTab;
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = async () => {
-    if (!office) return;
+    if (!office) return null;
     setLoading(true); setErr(null);
-    try { setData(await api<Report>(`/api/offices/${office.id}/conferencia?squad=${encodeURIComponent(squad)}&de=${from}&ate=${to}`)); }
+    let r: Report | null = null;
+    try { r = await api<Report>(`/api/offices/${office.id}/conferencia?squad=${encodeURIComponent(squad)}&de=${from}&ate=${to}`); setData(r); }
     catch (e) { setErr((e as Error).message); }
     setLoading(false);
+    return r;
   };
   useEffect(() => { load(); }, [office?.id, squad, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
   // etapas do mês (ensaio, feito, aprovado) e a agenda da social media (pronto, agendado com hora, marcado postado)
@@ -135,24 +143,47 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   /** NN da ordem: quantos dias com post o mês do cliente tem até esse dia (incluindo ele). */
   /** Formato da peça no registro de posts do Office. */
   const postFormat = (f: string | null) => (f === 'carrossel' ? 'carrossel' : f === 'reels' || f === 'stopmotion' ? 'reels' : f === 'story' ? 'story' : 'estatico');
-  const assign = (c: ClientRep, piece: Piece, date: string) =>
-    api(`/api/offices/${office!.id}/clients/${c.officeClientId}/mes/${date.slice(0, 7)}/atribuir`, { body: { files: piece.files, date, format: postFormat(piece.format), theme: piece.theme } });
-  /** Arrastar para outro dia: a peça fica com a data escolhida; se lá havia outra sugestão (uma só), as duas trocam de dia. */
+  const moveItem = (piece: Piece, date: string) => ({ files: piece.files, date, format: postFormat(piece.format), theme: piece.theme });
+  /** Arrastar para outro dia: a peça fica com a data escolhida; se lá havia outra sugestão (uma só), as duas trocam de dia. O NN dos arquivos acompanha. */
   const dropOn = async (c: ClientRep, day: string) => {
     const dg = drag;
     setDrag(null); setOver(null);
-    if (!office || !dg || dg.client !== c.id || dg.day === day) return;
+    if (!office || !dg || saving || dg.client !== c.id || dg.day === day) return;
     if (!c.officeClientId) { notify(`${c.name} não tem cadastro no Office: não dá para guardar a data.`); return; }
     const piece = c.pieces.find((p) => p.piece.key === dg.pieceKey)?.piece;
     if (!piece) return;
     const others = (c.cells[day] ?? []).filter((it) => it.state === 'sugerido' && it.pieceKey && it.pieceKey !== piece.key);
     const other = others.length === 1 ? c.pieces.find((p) => p.piece.key === others[0].pieceKey)?.piece ?? null : null;
+    setSaving(c.id);
     try {
-      await assign(c, piece, day);
-      if (other) await assign(c, other, dg.day);
-      notify(other ? `${c.name}: "${piece.theme}" foi para ${br(day)} e "${other.theme}" para ${br(dg.day)}.` : `${c.name}: "${piece.theme}" foi para ${br(day)}.`);
+      const r = await api<MoveResult>(`/api/offices/${office.id}/clients/${c.officeClientId}/mes/${mes}/mover`, { body: { ate: to, itens: [moveItem(piece, day), ...(other ? [moveItem(other, dg.day)] : [])] } });
+      const text = `${c.name}: ${other ? `"${piece.theme}" foi para ${br(day)} e "${other.theme}" para ${br(dg.day)}.` : `"${piece.theme}" foi para ${br(day)}.`}${renamedText(r)}`;
+      notify(text);
+      setUndo(r.id ? { id: r.id, text } : null);
     } catch (e) { notify((e as Error).message); }
+    await load();
+    setSaving(null);
+  };
+  const undoLast = async () => {
+    if (!office || !undo) return;
+    try { await api(`/api/offices/${office.id}/renomeacoes/${undo.id}/desfazer`, { body: {} }); notify('Desfeito: nomes e datas voltaram ao que eram.'); setUndo(null); setView(null); }
+    catch (e) { notify((e as Error).message); }
     load();
+  };
+  /** "+" no post aberto: a peça escolhida entra como as últimas lâminas, e o post fica com o dia e o número dele. */
+  const addToCarousel = async (v: { c: ClientRep; it: Cell; day: string }, main: Piece, extra: Piece) => {
+    if (!office) return;
+    const { c } = v;
+    try {
+      const r = await api<{ id: string | null; files: string[]; number: number }>(`/api/offices/${office.id}/clients/${c.officeClientId}/mes/${main.month}/carrossel`,
+        { body: { files: [...main.files, ...extra.files], theme: carouselTheme(main.theme), principal: true, ate: to } });
+      const text = `${c.name}: "${extra.theme}" entrou no carrossel ${String(r.number).padStart(2, '0')}, agora com ${r.files.length} lâminas.`;
+      notify(text);
+      setUndo(r.id ? { id: r.id, text } : null);
+      const fresh = (await load())?.clients.find((x) => x.id === c.id);
+      const now = fresh?.pieces.find((p) => p.piece.files.includes(r.files[0]));
+      setView(fresh && now ? { c: fresh, day: now.suggested ?? v.day, it: { ...v.it, letter: 'C', theme: now.piece.theme, number: now.piece.number, file: now.piece.files[0], pieceKey: now.piece.key } } : null);
+    } catch (e) { notify((e as Error).message); }
   };
 
   const pautas = async (c: ClientRep) => {
@@ -260,6 +291,13 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
             <button role="tab" aria-selected={tab === 'alertas'} className={tab === 'alertas' ? 'on' : ''} onClick={() => setTab('alertas')}>Alertas <span className={`conf-count ${highAlerts ? 'bad' : ''}`}>{allAlerts.length}</span></button>
           </nav>
 
+          {(undo || saving) && (
+            <div className="conf-undo" role="status">
+              <span>{saving ? 'Salvando o dia e acertando os nomes dos arquivos…' : undo!.text}</span>
+              {undo && !saving && <><button className="small" onClick={undoLast}><RotateCcw size={13} /> Desfazer</button><button className="icon" onClick={() => setUndo(null)} aria-label="Dispensar"><X size={14} /></button></>}
+            </div>
+          )}
+
           {tab === 'geral' && <>
             {noneRead && (
           <section className="conf-onboard">
@@ -313,11 +351,12 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <span><i className="sw st-sugerido" /> Pronto no Drive, encaixado aqui como sugestão (*)</span>
               <span><i className="sw st-vazio" /> Dia útil vazio: falta post</span>
               <span><i className="sw st-perdido" /> Passou sem post</span>
-              <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida.</span>
+              <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida. O número no nome do arquivo acompanha a ordem; o botão Organizar nomes acerta a pasta inteira.</span>
             </div>
             <div className="conf-grid-wrap">
               <table className="conf-grid">
-                <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Abrir o cliente">{c.name}{!c.feedReadAt && <span className="conf-tag">não lido</span>}</th>)}</tr></thead>
+                <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Abrir o cliente">{c.name}{!c.feedReadAt && <span className="conf-tag">não lido</span>}
+                  {can && c.officeClientId && c.monthDirs[mes] && <button className="small conf-order" onClick={(e) => { e.stopPropagation(); setOrdering(c); }} title="Renomeia os arquivos da pasta do mês na ordem deste calendário (mostra a prévia antes)"><Wand2 size={12} /> Organizar nomes</button>}</th>)}</tr></thead>
                 <tbody>
                   {days.map((d) => (
                     <tr key={d.date} className={`${d.weekend ? 'conf-weekend' : ''} ${d.date === data.today ? 'conf-today' : ''}`}>
@@ -337,7 +376,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
                             onDrop={(e) => { e.preventDefault(); dropOn(c, d.date); }}>
                             {items.map((it, i) => (
                               <div key={i} role="button" tabIndex={0} className={`conf-item st-${it.state} ${it.planned ? 'planned' : ''} ${drag?.pieceKey === it.pieceKey && drag?.client === c.id ? 'dragging' : ''}`}
-                                draggable={it.state === 'sugerido' && can && !!it.pieceKey}
+                                draggable={it.state === 'sugerido' && can && !!it.pieceKey && !saving}
                                 onDragStart={(e) => { if (!it.pieceKey) return; e.dataTransfer.effectAllowed = 'move'; setDrag({ client: c.id, pieceKey: it.pieceKey, day: d.date }); }}
                                 onDragEnd={() => { setDrag(null); setOver(null); }}
                                 onClick={() => setView({ c, it, day: d.date })} onKeyDown={(e) => { if (e.key === 'Enter') setView({ c, it, day: d.date }); }}
@@ -383,11 +422,13 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
       </>}
 
       {current && data && <ClientDetail c={current} officeId={office!.id} can={can} reading={reading} today={data.today} mes={mes} monthRow={monthRowOf(current)}
-        onOrganize={() => { setOrganize(current.id); setDetail(null); }}
+        onOrganize={() => { setOrganize(current.id); setDetail(null); }} onOrder={() => { setOrdering(current); setDetail(null); }}
         onClose={() => setDetail(null)} onRead={() => readFeed([current])} onSimulate={(b) => simulate(current, b)} onPautas={() => pautas(current)}
         onSaved={load} notify={notify} />}
 
-      {view && office && <PostView officeId={office.id} view={view} onClose={() => setView(null)} />}
+      {view && office && <PostView officeId={office.id} view={view} canAdd={can && !!view.c.officeClientId} onAdd={(main, extra) => addToCarousel(view, main, extra)} onUndo={undo ? undoLast : null} onClose={() => setView(null)} />}
+      {ordering?.officeClientId && office && <OrderNamesDialog officeId={office.id} clientId={ordering.officeClientId} clientName={ordering.name} mes={mes} until={to} onClose={() => setOrdering(null)}
+        onDone={(id, text) => { setOrdering(null); setUndo(id ? { id, text } : null); notify(text); load(); }} />}
 
       {plan && (
         <div className="conf-modal" onClick={() => setPlan(null)}>
@@ -408,12 +449,21 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
 }
 
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i;
-/** Visualização do post: as lâminas e o vídeo do Drive, ou a miniatura do feed com o link do Instagram. */
-function PostView({ officeId, view, onClose }: { officeId: string; view: { c: ClientRep; it: Cell; day: string }; onClose: () => void }) {
+const folderOf = (f: string) => f.replace(/[\\/][^\\/]+$/, '').toLowerCase();
+const onlyImages = (p: Piece) => p.files.every((f) => !VIDEO.test(f));
+/** Visualização do post: as lâminas e o vídeo do Drive, ou a miniatura do feed com o link do Instagram. O cartão "+" à direita junta outra peça do mês. */
+function PostView({ officeId, view, canAdd, onAdd, onUndo, onClose }: { officeId: string; view: { c: ClientRep; it: Cell; day: string }; canAdd: boolean; onAdd: (main: Piece, extra: Piece) => Promise<void>; onUndo: (() => void) | null; onClose: () => void }) {
   const { c, it, day } = view;
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [onClose]);
   const piece = it.pieceKey ? c.pieces.find((p) => p.piece.key === it.pieceKey) ?? null : null;
   const files = piece ? [...piece.piece.files].sort((a, b) => Number(VIDEO.test(b)) - Number(VIDEO.test(a)) || a.localeCompare(b, 'pt-BR', { numeric: true })) : [];
+  const main = piece?.piece ?? null;
+  const addable = canAdd && !!main && piece!.state !== 'publicado' && main.kind === 'raiz' && onlyImages(main);
+  const options = addable ? c.pieces.filter((p) => p.piece.key !== main!.key && p.state !== 'publicado' && p.piece.kind === 'raiz' && onlyImages(p.piece) && folderOf(p.piece.files[0]) === folderOf(main!.files[0]))
+    .sort((a, b) => (a.suggested ?? '9').localeCompare(b.suggested ?? '9') || (a.piece.number ?? 999) - (b.piece.number ?? 999)) : [];
+  const add = async (extra: Piece) => { if (!main || adding) return; setAdding(extra.key); await onAdd(main, extra); setAdding(null); setPicking(false); };
   const stateText = it.state === 'publicado' ? `Saiu no Instagram em ${br(it.feed?.date ?? day)}${it.approx ? ' (data aproximada)' : ''}` : it.planned ? `Pronto no Drive, data escolhida: ${br(day)}` : `Pronto no Drive, sugerido para ${br(day)}`;
   return (
     <div className="conf-modal conf-view-back" onClick={onClose}>
@@ -424,11 +474,13 @@ function PostView({ officeId, view, onClose }: { officeId: string; view: { c: Cl
             <p className="muted small">{stateText}{piece ? ` · ${piece.piece.files.length} arquivo${piece.piece.files.length === 1 ? '' : 's'}` : ''}</p>
           </div>
           <div className="row" style={{ gap: 6 }}>
+            {onUndo && <button className="small" onClick={onUndo}><RotateCcw size={13} /> Desfazer</button>}
             {it.feed && <button className="small" onClick={() => window.open(it.feed!.url, '_blank', 'noopener')}><Instagram size={13} /> Abrir no Instagram</button>}
             {piece && desktop && <button className="small" onClick={() => desktop!.showInFolder(piece.piece.files[0])}><FolderOpen size={13} /> Mostrar na pasta</button>}
             <button className="icon" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
           </div>
         </div>
+        <div className={`conf-view-row ${picking ? 'picking' : ''}`}>
         <div className="conf-view-strip">
           {files.length ? files.map((f) => VIDEO.test(f)
             ? <video key={f} src={mediaUrl(officeId, f)} controls preload="metadata" />
@@ -436,6 +488,25 @@ function PostView({ officeId, view, onClose }: { officeId: string; view: { c: Cl
             : it.feed ? <img src={`/api/offices/${officeId}/conferencia/thumb/${it.feed.code}`} alt="" onError={hideBroken} />
             : <p className="muted">Sem imagem.</p>}
         </div>
+          {addable && <button className="conf-add" aria-expanded={picking} onClick={() => setPicking(!picking)} title={files.length > 1 ? 'Adicionar outra lâmina a este carrossel' : 'Transformar em carrossel com outra peça do mês'}>
+            <Plus size={26} /><span>{files.length > 1 ? 'Adicionar lâmina' : 'Virar carrossel'}</span>
+          </button>}
+        </div>
+        {picking && (
+          <section className="conf-pick" aria-label="Peças do mês para juntar">
+            <p className="small"><b>Escolha a peça que entra no fim do carrossel.</b> <span className="muted">Os arquivos são renomeados na hora, e ela sai do dia em que estava. Dá para desfazer.</span></p>
+            {!options.length && <p className="muted small">Não há outra peça de imagem disponível nesta pasta do mês.</p>}
+            <div className="conf-pick-grid">
+              {options.map((o) => (
+                <button key={o.piece.key} disabled={!!adding} onClick={() => add(o.piece)} title={o.piece.theme}>
+                  <img src={`/api/offices/${officeId}/thumb?w=240&path=${encodeURIComponent(o.piece.probe[0] ?? o.piece.files[0])}`} alt="" loading="lazy" onError={hideBroken} />
+                  <span className="conf-theme">{adding === o.piece.key ? 'Juntando…' : `${o.piece.number != null ? `${String(o.piece.number).padStart(2, '0')} ` : ''}${o.piece.theme}`}</span>
+                  <small className="muted">{[o.suggested ? br(o.suggested) : 'sem dia', o.piece.files.length > 1 ? `${o.piece.files.length} lâminas` : ''].filter(Boolean).join(' · ')}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {files.length > 1 && <p className="muted small">{files.length} arquivos: role para o lado para ver todos.</p>}
       </div>
     </div>
@@ -449,13 +520,13 @@ function PathLink({ p }: { p: string }) {
   );
 }
 
-function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrganize, onClose, onRead, onSimulate, onPautas, onSaved, notify }: {
-  c: ClientRep; officeId: string; can: boolean; reading: string | null; today: string; mes: string; monthRow: MonthRow | null; onOrganize: () => void;
+function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrganize, onOrder, onClose, onRead, onSimulate, onPautas, onSaved, notify }: {
+  c: ClientRep; officeId: string; can: boolean; reading: string | null; today: string; mes: string; monthRow: MonthRow | null; onOrganize: () => void; onOrder: () => void;
   onClose: () => void; onRead: () => void; onSimulate: (b: Record<string, unknown>) => void; onPautas: () => void; onSaved: () => void; notify: (t: string) => void;
 }) {
   const [handle, setHandle] = useState(c.handle ?? '');
   useEffect(() => setHandle(c.handle ?? ''), [c.handle]);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [onClose]);
   const saveHandle = async () => {
     try { await api(`/api/offices/${officeId}/conferencia/instagram`, { method: 'PUT', body: { pasta: c.pasta, instagram: handle } }); notify('Arroba salva no squads.json.'); onSaved(); }
     catch (e) { notify((e as Error).message); }
@@ -487,7 +558,10 @@ function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrgan
           <div className="conf-steps">
             {MONTH_STEPS.map((st) => <div key={st}><span className="muted small">{MONTH_STEP_LABEL[st]}</span><StepPill r={monthRow} step={st} mes={mes} can={can} notify={notify} /></div>)}
           </div>
-          {can && <button className="small" onClick={onOrganize}><ListOrdered size={13} /> Ordenar a pasta do mês (arrastar para os dias e renomear NN)</button>}
+          {can && <div className="row" style={{ gap: 6 }}>
+            <button className="small" onClick={onOrganize}><ListOrdered size={13} /> Ordenar a pasta do mês (arrastar para os dias)</button>
+            <button className="small" onClick={onOrder}><Wand2 size={13} /> Organizar nomes</button>
+          </div>}
         </>}
 
         {c.alerts.length > 0 && <>

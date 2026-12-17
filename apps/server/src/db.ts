@@ -224,6 +224,8 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE offices ADD COLUMN daily_hour INTEGER;`,
   // v0.15.79: sala de uma pessoa (os funcionários que ela usa trabalham ali)
   `ALTER TABLE office_rooms ADD COLUMN owner_id TEXT;`,
+  // v0.15.102: desfazer a troca de nomes devolve também o que mudou nos posts (data, número, carrossel juntado)
+  `ALTER TABLE folder_renames ADD COLUMN posts TEXT NOT NULL DEFAULT '[]';`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');
@@ -266,7 +268,7 @@ const camel = (s: string) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Colunas guardadas como JSON e booleanos guardados como 0/1. */
-const JSON_COLS = new Set(['extra_dirs', 'theme', 'skills', 'tools', 'allowed_tools', 'mcp', 'live', 'json', 'briefing', 'pipeline', 'stage_log', 'publish', 'look', 'seat', 'walls', 'session_dirs', 'files', 'learning_ids', 'edits', 'finals', 'deliveries', 'checks', 'post_days', 'renames']);
+const JSON_COLS = new Set(['extra_dirs', 'theme', 'skills', 'tools', 'allowed_tools', 'mcp', 'live', 'json', 'briefing', 'pipeline', 'stage_log', 'publish', 'look', 'seat', 'walls', 'session_dirs', 'files', 'learning_ids', 'edits', 'finals', 'deliveries', 'checks', 'post_days', 'renames', 'posts']);
 const BOOL_COLS = new Set(['paid', 'auto', 'must_change_pin']);
 
 export function fromRow<T>(row: Row | undefined): T | undefined {

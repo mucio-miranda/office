@@ -308,3 +308,10 @@ test('calendário: peça em POSTADO que o feed não mostra vira alerta, não sug
   assert.ok(!Object.values(r.cells).flat().some((c) => c.state === 'sugerido'));
   assert.ok(r.alerts.some((a) => a.kind === 'postado-sem-feed'));
 });
+
+test('lâmina com título ou "slide-01" no nome: tudo do mesmo carrossel (Dr. Alex e Dra. Ednilma, 17/12/2026)', () => {
+  const d = 'X:/mes';
+  const files = ['Carrossel - 15-12 Fui intimado – Fui intimado - 1 - Capa.png', 'Carrossel - 15-12 Fui intimado – Fui intimado - 2 - Em que condição.png', 'Carrossel - 15-12 Fui intimado – Fui intimado - 3 - Testemunha.png',
+    '2026-12-01 TERÇA - OTOPLASTIA – slide-01.png', '2026-12-01 TERÇA - OTOPLASTIA – slide-02.png'].map((f) => ({ path: `${d}/${f}`, month: '2026-12', kind: 'raiz' as const }));
+  assert.deepEqual(groupFiles(files).map((p) => [p.theme, p.date, p.format, p.slides]), [['Fui intimado', '2026-12-15', 'carrossel', 3], ['TERÇA – OTOPLASTIA', '2026-12-01', 'carrossel', 2]]);
+});

@@ -4,20 +4,19 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { Client, ContentPost, Office } from '@office/shared';
+import type { Client, Office } from '@office/shared';
 import { requireMember, requireWorker } from '../auth.ts';
 import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
 import { postedDirIn, postedName, squadName } from '../clients/month.ts';
 import { squadKey } from '../clients/squads.ts';
-import { AUTO_MOVE_DISTANCE, type ClientReport, clientReport, squadReport, whatsappText } from '../feed/core.ts';
-import { framePairs } from '../feed/frame.ts';
-import { hashMany } from '../feed/hash.ts';
+import { AUTO_MOVE_DISTANCE, type ClientReport, squadReport, whatsappText } from '../feed/core.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
-import { readSquads, scanClient, squadsFile, type ScannedClient, type SquadClient } from '../feed/scan.ts';
+import { readSquads, scanClient, squadsFile, type SquadClient } from '../feed/scan.ts';
 import { addDays, lastDayOfMonth, monthsIn, nextMonth } from '../feed/workdays.ts';
 import { parseFeedName } from '../feed/names.ts';
+import { plannedOf, reportOf } from '../feed/report.ts';
 
 /**
  * Conferência de Feed: estoque do Drive × feed real do Instagram, por squad e período. Tudo por script, sem IA.
@@ -44,34 +43,6 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     return { officeId, office, driveRoot: office.driveRoot };
   };
 
-  /** Monta a conferência de um cliente: varre o Drive, calcula as impressões das peças e cruza com o feed em cache. */
-  /** Datas escolhidas no calendário (posts do Office com arquivo, ainda não postados), por arquivo em minúsculas. */
-  const plannedOf = (officeId: string, clientId: string | null) => {
-    const out: Record<string, string> = {};
-    if (!clientId) return out;
-    for (const p of all<ContentPost>("SELECT * FROM content_posts WHERE office_id = ? AND client_id = ? AND status NOT IN ('cancelado', 'postado')", officeId, clientId))
-      for (const f of p.files ?? []) if (p.date) out[f.toLowerCase()] = p.date;
-    return out;
-  };
-
-  async function reportOf(office: Office, scanned: ScannedClient, period: { from: string; to: string }, today: string, planned?: Record<string, string>) {
-    const feed = cachedFeed(scanned.info.instagram);
-    const pre = clientReport({ id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed }, period, today);
-    // as impressões só são necessárias se há feed para comparar
-    const probes = feed?.posts.length ? pre.pieces.flatMap((p) => p.piece.probe) : [];
-    const hashes = probes.length ? await hashMany(probes) : {};
-    const input = { id: scanned.info.pasta, name: scanned.info.nome, handle: scanned.info.instagram, files: scanned.files, scanAlerts: scanned.alerts, feed, hashes, planned };
-    const first = clientReport(input, period, today);
-    // o que sobrou sem par (peça fora do feed × post sem peça) ainda pode ser a mesma foto com outro enquadramento
-    const loose = first.pieces.filter((x) => x.state === 'estoque').map((x) => x.piece.probe[0]).filter((f): f is string => !!f);
-    // todos os posts lidos sem peça (o `orphans` do relatório é só o do período)
-    const taken = new Set(first.pieces.map((x) => x.feed?.code).filter(Boolean));
-    const free = (feed?.posts ?? []).filter((p) => !taken.has(p.code));
-    if (!loose.length || !free.length) return first;
-    const frames = await framePairs(loose, free);
-    return Object.keys(frames).length ? clientReport({ ...input, frames }, period, today) : first;
-  }
-
   const periodOf = (q: any) => {
     const today = todayBr();
     const to = DATE.test(q?.ate ?? '') ? q.ate : lastDayOfMonth(today.slice(0, 7));
@@ -94,7 +65,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const clients: (ClientReport & { pasta: string; officeClientId: string | null; dir: string | null; monthDirs: Record<string, string | null> })[] = [];
     for (const s of scanned) {
       const oc = officeClients.find((x) => x.folder && base(x.folder) === base(s.info.pasta)) ?? officeClients.find((x) => squadKey(x.name) === squadKey(s.info.nome));
-      const r = await reportOf(c.office, s, period, today, plannedOf(c.officeId, oc?.id ?? null));
+      const r = await reportOf(s, period, today, plannedOf(c.officeId, oc?.id ?? null));
       clients.push({ ...r, pasta: s.info.pasta, officeClientId: oc?.id ?? null, dir: s.dir, monthDirs: s.monthDirs });
     }
     const rep = squadReport(clients, period, today);
@@ -173,7 +144,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
   const moveFound = async (office: Office, officeId: string, driveRoot: string, cl: SquadClient, from: string, by: string) => {
     const today = todayBr();
     const scanned = await scanClient(driveRoot, cl, monthsIn(from < today ? from : today, `${nextMonth(today.slice(0, 7))}-01`));
-    const r = await reportOf(office, scanned, { from, to: today }, today);
+    const r = await reportOf(scanned, { from, to: today }, today);
     const found = r.pieces.filter((x) => x.state === 'publicado' && x.piece.kind === 'raiz' && x.feed && (x.distance ?? 99) <= AUTO_MOVE_DISTANCE);
     if (!found.length) return { files: 0, pieces: [] as string[] };
     const clientDir = path.join(driveRoot, ...cl.pasta.split(/[\\/]/));
@@ -239,7 +210,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
       // virada do mês: publicado na raiz > POSTADOS do mês; estoque > raiz do mês seguinte. Precisa do feed lido.
       const mes = b.data.mes ?? today.slice(0, 7);
       const scanned = await scanClient(c.driveRoot, cl, [mes]);
-      const r = await reportOf(c.office, scanned, { from: `${mes}-01`, to: addDays(`${nextMonth(mes)}-01`, -1) }, today);
+      const r = await reportOf(scanned, { from: `${mes}-01`, to: addDays(`${nextMonth(mes)}-01`, -1) }, today);
       if (!cachedFeed(cl.instagram)?.posts.length) return reply.code(409).send({ error: 'Leia o feed do cliente antes da virada: só o feed diz o que já foi ao ar.' });
       const next = nextMonth(mes);
       const nextDir = scanned.monthDirs[next] ?? clientPaths(clientDir, layoutMap(c.office.rootPath)).abs('mes', { mes: next });

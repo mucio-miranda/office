@@ -128,12 +128,19 @@ Quem quiser endurecer o binário pode desligá-lo e apontar `OFFICE_RENDER_CMD` 
 - Painel **Gestão do mês** (`web/src/panels/MonthPanel.tsx`): clientes ativos × as 4 etapas do mês (`MONTH_STEPS`: ensaio, conteúdo feito,
   aprovado, programado), com filtro por squad. Cada etapa é marcada à mão (`client_months.checks`) e mostra a contagem automática de
   `autoOf` (posts do calendário por status, peças e fotos de ENSAIOS na pasta do mês). Rotas em `/api/offices/:id/mes/:AAAA-MM` e
-  `/clients/:id/mes/:AAAA-MM[/pecas|/atribuir|/aplicar]`.
+  `/clients/:id/mes/:AAAA-MM[/pecas|/mover|/ordenar|/carrossel]`.
 - Organizador (`server/src/clients/month.ts`): lê a pasta do mês (raiz, POSTADOS e VÍDEOS; RESERVAS e DESCARTADAS ficam de fora), agrupa as
   lâminas em peças pelo nome (`NN[_postado][ - LL] Formato – Tema`, desde 12/12/2026; os antigos `NN[_postado] AAAA-MM-DD Formato – Tema – LL`, o da entrega antiga da Mesa e `Reels – …`) e liga cada peça
   ao `content_posts` que tem os mesmos arquivos. Arrastar para um dia cria ou move o post.
-- "Aplicar na pasta" (`renamePlan` + `runRenames`): renomeia no padrão do squad sem mudar números existentes, em duas fases (nome
-  temporário e depois o final), nunca sobrescreve, grava em `folder_renames` e desfaz por `/renomeacoes/:id/desfazer`.
+- **O nome acompanha o calendário** (`clients/order.ts` monta o plano, função pura; `clients/reorder.ts` executa): mudar o dia
+  (`/mover`, ou agendar em Para postar) salva a data e troca o `NN` só de quem mudou de posição; `/ordenar` ("Organizar nomes",
+  com `previa`) passa a pasta do mês inteira para o padrão. A ordem é a que a página mostra (dia escolhido ou sugerido, por
+  `feed/report.ts`). O que já foi ao ar mantém o número, e o resto vem depois dele; feed e reels têm numerações separadas.
+  Data que só existia no nome vira post no calendário. Uma mudança por vez por cliente.
+- `/carrossel` junta peças; com `principal`, a primeira é o post clicado (botão "+"): ficam o dia, o número e o tema dela, e os
+  posts das outras são cancelados.
+- `runRenames` troca em duas fases (nome temporário e depois o final) e nunca sobrescreve. Cada ação grava uma linha em
+  `folder_renames` (nomes e campos dos posts) e `/renomeacoes/:id/desfazer` devolve os dois.
 - Miniaturas: `/thumb?path=&w=` gera JPEG com o ffmpeg em `data/thumbs` (chave: caminho, tamanho e data do arquivo).
 
 ## Conversa do cliente

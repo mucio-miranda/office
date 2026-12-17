@@ -8,8 +8,8 @@ import { postsOf } from './calendar.ts';
 
 /**
  * Agenda de posts para a social media: o que já está pronto na pasta do mês do cliente no Drive (a fonte de verdade), o que
- * ainda está em produção no Office, o que foi agendado e o que já foi ao ar. Agendar e marcar como postado só mudam o
- * registro no Office: nenhum arquivo é movido nem renomeado.
+ * ainda está em produção no Office, o que foi agendado e o que já foi ao ar. Mudar o dia também acerta o número
+ * (NN) dos arquivos (`clients/reorder.ts`, chamado pela rota); marcar como postado move para POSTADOS.
  */
 
 export type AgendaState = 'producao' | 'pronto' | 'agendado' | 'postado';

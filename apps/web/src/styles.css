@@ -1333,7 +1333,6 @@ label.check input { width: auto; height: auto; }
 .org-cal .cal-day.postday { background: color-mix(in srgb, var(--done) 5%, var(--background)); }
 .org-cal .cal-day.droppable:hover { outline: 2px solid var(--running); outline-offset: -2px; }
 .org-cal .cal-day .free { font-size: 10px; }
-.rename-preview ul { max-height: 260px; overflow: auto; font-size: 12px; margin: 0 0 8px; padding-left: 18px; }
 @media (max-width: 900px) { .organizer .org-body { grid-template-columns: 1fr; } .mg-row { grid-template-columns: minmax(140px, 1fr) repeat(4, 110px) 48px; } .month-grid { overflow-x: auto; } }
 
 .piece .thumb .unassign { position: absolute; left: 3px; bottom: 3px; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border-radius: 50%;
@@ -2008,6 +2007,21 @@ td.conf-drop { box-shadow: inset 0 0 0 2px var(--waiting); background: color-mix
 .conf-view p { margin: 0; }
 .conf-view-strip { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
 .conf-view-strip img, .conf-view-strip video { height: min(68vh, 720px); width: auto; max-width: 100%; border-radius: var(--radius); background: var(--muted); scroll-snap-align: start; flex: none; object-fit: contain; }
+.conf-add { flex: none; height: auto; min-height: 160px; width: 128px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--muted); color: var(--foreground); white-space: normal; }
+.conf-view-row { display: flex; gap: 10px; align-items: stretch; }
+.conf-view-row .conf-view-strip { flex: 0 1 auto; min-width: 0; }
+.conf-view-row.picking img { height: min(34vh, 340px); }
+.conf-add:hover, .conf-add[aria-expanded=true] { border-color: var(--running); background: var(--accent); }
+.conf-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; max-height: 300px; overflow: auto; padding: 8px 2px 2px; }
+.conf-pick-grid button { height: auto; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; text-align: left; white-space: normal; font-size: 12px; min-width: 0; }
+.conf-pick-grid img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; background: var(--muted); }
+.conf-pick-grid .conf-theme { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conf-undo { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted); font-size: 13px; }
+.conf-undo > span { flex: 1; min-width: 0; }
+.conf-grid th .conf-order { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 500; }
+.order-list { list-style: none; margin: 10px 0; padding: 0; max-height: 46vh; overflow: auto; font-size: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.order-list li { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.order-list li:last-child { border-bottom: 0; }
 .conf-empty { color: var(--error); font-size: 11px; font-weight: 600; padding: 4px 6px; display: block; }
 .conf-alert-list { display: flex; flex-direction: column; gap: 14px; max-width: 900px; }
 .conf-alert-list h5 { margin: 0 0 6px; font-size: 13px; }

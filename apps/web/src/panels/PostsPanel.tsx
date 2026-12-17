@@ -9,7 +9,7 @@ import { IMG } from '../lib/media';
 /**
  * Posts: a página da social media. Mostra, mês a mês e cliente por cliente, o que já está pronto na pasta do mês no Drive,
  * o que ainda está em produção, o que foi agendado e o que foi ao ar. Copiar a legenda, abrir no Drive, agendar com dia e
- * hora e marcar como postado sem sair daqui. Agendar e marcar postado só mudam o registro no Office: nenhum arquivo muda.
+ * hora e marcar como postado sem sair daqui. Mudar o dia acerta o número (NN) dos arquivos; postado move para POSTADOS.
  */
 
 type State = 'producao' | 'pronto' | 'agendado' | 'postado';
@@ -86,7 +86,7 @@ export function PostsPanel({ embedded = false, month: fixedMonth, clientIds }: {
   const version = posts.map((p) => p.updatedAt).sort().at(-1);
   useEffect(() => { load(); }, [months.join(','), only, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api<SquadInfo>(`/api/offices/${office!.id}/squads`).then(setSq).catch(() => {}); }, [office]);
-  useEffect(() => { if (open && items) setOpen(items.find((i) => i.key === open.key) ?? null); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && items) setOpen(items.find((i) => i.key === open.key) ?? items.find((i) => !!open.postId && i.postId === open.postId) ?? null); }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inScope = (items ?? []).filter((i) => (!clientIds || clientIds.includes(i.clientId)) && (embedded ? !only || only === i.clientId || !clientIds?.includes(only) : !only.startsWith('squad:') || sq.byClient[i.clientId] === only.slice(6)));
   const counts = Object.fromEntries(TABS.map((t) => [t.id, t.id === 'todos' ? inScope.length : inScope.filter((i) => i.state === t.id).length]));
@@ -124,11 +124,12 @@ export function PostsPanel({ embedded = false, month: fixedMonth, clientIds }: {
     const date = patch.date ?? it.date;
     if (!date) { notify('Escolha o dia primeiro.'); return false; }
     try {
-      await api(`/api/offices/${office!.id}/agenda`, { body: {
+      const r = await api<{ renamed?: number; nameError?: string }>(`/api/offices/${office!.id}/agenda`, { body: {
         clientId: it.clientId, postId: it.postId, files: it.files, theme: it.theme, format: it.format,
         date, time: patch.time === undefined ? it.time : patch.time, state: patch.state, caption: patch.caption,
       } });
-      if (ok) notify(ok);
+      const names = r.nameError ? `os nomes dos arquivos não mudaram (${r.nameError})` : r.renamed ? `${r.renamed} arquivo${r.renamed === 1 ? ' renomeado' : 's renomeados'} pela nova ordem` : '';
+      if (ok || names) notify([ok, names].filter(Boolean).join(': '));
       load();
       return true;
     } catch (e) { notify((e as Error).message); return false; }
