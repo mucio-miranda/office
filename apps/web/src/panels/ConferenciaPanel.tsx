@@ -354,7 +354,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida. O número no nome do arquivo acompanha a ordem; o botão Organizar nomes acerta a pasta inteira.</span>
             </div>
             <div className="conf-grid-wrap">
-              <table className="conf-grid">
+              <table className="conf-grid" style={{ minWidth: 116 + data.clients.length * 152 }}>
                 <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Abrir o cliente">{c.name}{!c.feedReadAt && <span className="conf-tag">não lido</span>}
                   {can && c.officeClientId && c.monthDirs[mes] && <button className="small conf-order" onClick={(e) => { e.stopPropagation(); setOrdering(c); }} title="Renomeia os arquivos da pasta do mês na ordem deste calendário (mostra a prévia antes)"><Wand2 size={12} /> Organizar nomes</button>}</th>)}</tr></thead>
                 <tbody>

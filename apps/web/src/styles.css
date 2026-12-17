@@ -1912,7 +1912,7 @@ body { cursor: var(--cur-arrow), default; }
 .new-msgs:hover { filter: brightness(1.1); }
 
 /* Conferência de feed */
-.conf { display: flex; flex-direction: column; gap: 16px; max-width: 1400px; }
+.conf { display: flex; flex-direction: column; gap: 16px; }
 .conf-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px 24px; flex-wrap: wrap; }
 .conf-title { margin: 0; max-width: 64ch; align-self: center; }
 .conf-controls { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
@@ -1977,16 +1977,16 @@ button.link { border: 0; background: none; padding: 0 2px; height: auto; color: 
 .conf-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .conf-legend .sw { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border); display: inline-block; }
 .conf-grid-wrap { overflow: auto; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); max-height: calc(100vh - 330px); min-height: 280px; }
-.conf-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
-.conf-grid th { position: sticky; top: 0; z-index: 2; background: var(--background); padding: 8px; text-align: left; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; min-width: 160px; font-weight: 600; }
+/* colunas iguais dividindo a tela; só rola de lado quando cada cliente ficaria com menos de 152px (min-width vem do painel) */
+.conf-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; width: 100%; table-layout: fixed; }
+.conf-grid th { position: sticky; top: 0; z-index: 2; background: var(--background); padding: 8px; text-align: left; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .conf-grid th:hover { background: var(--accent); }
 .conf-grid td { border-bottom: 1px solid var(--border); border-left: 1px solid var(--border); padding: 3px; vertical-align: top; }
-.conf-grid .conf-day { position: sticky; left: 0; z-index: 1; background: var(--background); white-space: nowrap; min-width: 104px; border-left: 0; padding: 5px 8px; font-variant-numeric: tabular-nums; }
+.conf-grid .conf-day { position: sticky; left: 0; z-index: 1; background: var(--background); white-space: nowrap; width: 116px; border-left: 0; padding: 5px 8px; font-variant-numeric: tabular-nums; }
 .conf-grid thead .conf-day { z-index: 3; cursor: default; }
 .conf-weekend td { background: var(--muted-2); padding-top: 1px; padding-bottom: 1px; font-size: 11px; color: var(--muted-foreground); }
 .conf-today .conf-day { font-weight: 700; }
 .conf-holiday { display: block; color: var(--review); font-size: 11px; }
-.conf-cell { min-width: 160px; max-width: 230px; }
 .conf-item { display: flex; align-items: center; gap: 6px; padding: 2px 5px 2px 2px; border-radius: 6px; margin-bottom: 2px; border: 1px solid transparent; }
 .conf-item img, .conf-noimg { width: 28px; height: 35px; object-fit: cover; border-radius: 4px; flex: none; background: var(--muted); }
 .conf-letter { font-weight: 700; font-size: 11px; width: 14px; text-align: center; flex: none; }
