@@ -24,15 +24,22 @@ const DELIVERABLE = /\.(png|jpe?g|webp|mp4|mov|pdf)$/i;
 export const safeName = (s: string) => s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
 
 /**
- * Nome final do arquivo `i` (0, 1…) de `total`: `NN AAAA-MM-DD - LL Formato – Tema`. NN é a ordem de postagem da peça no mês
- * (`number`, ou 1 sem número); o LL aparece no carrossel e em peça de mais de um arquivo.
+ * Nome do arquivo `i` (0, 1…) de `total` de uma peça, no padrão do squad (18/12/2026): `AAAA-MM-DD Formato – Tema[ – LL]`.
+ * A data primeiro (o dia do calendário) deixa a pasta na ordem de postagem sozinha; sem número na frente, porque ele
+ * embaralhava a ordem. O LL (lâmina) vai no fim, para as lâminas de dois carrosséis do mesmo dia não se misturarem;
+ * aparece no carrossel e em peça de mais de um arquivo. No reels, a imagem é a capa: `AAAA-MM-DD Reels – Tema – capa`.
+ * Sem dia, fica só `Formato – Tema`. Postado: `AAAA-MM-DD_postado …`.
  */
-export function finalName(post: Pick<ContentPost, 'number' | 'format' | 'theme' | 'date'>, i: number, total: number, ext: string) {
-  const theme = safeName(post.theme).slice(0, 80) || 'Sem tema';
-  const nn = String(post.number ?? 1).padStart(2, '0');
-  const ll = total > 1 || post.format === 'carrossel' ? ` - ${String(i + 1).padStart(2, '0')}` : '';
-  return `${nn}${post.date ? ` ${post.date}` : ''}${ll} ${FORMAT_NAME[post.format] ?? 'Post'} – ${theme}${ext.toLowerCase()}`;
+export function postFileName(p: { format: PostFormat; theme: string; date?: string | null }, i: number, total: number, ext: string, posted = false) {
+  const day = p.date ? `${p.date}${posted ? '_postado' : ''} ` : '';
+  const theme = safeName(p.theme).slice(0, 80) || 'Sem tema';
+  if (p.format === 'reels') return `${day}${FORMAT_NAME.reels} – ${theme}${/\.(mp4|mov)$/i.test(ext) ? '' : ' – capa'}${ext.toLowerCase()}`;
+  const ll = total > 1 || p.format === 'carrossel' ? ` – ${String(i + 1).padStart(2, '0')}` : '';
+  return `${day}${FORMAT_NAME[p.format] ?? 'Post'} – ${theme}${ll}${ext.toLowerCase()}`;
 }
+
+/** Nome final do arquivo `i` de `total` entregue pela Mesa (`postFileName` com o dia do post). */
+export const finalName = (post: Pick<ContentPost, 'format' | 'theme' | 'date'>, i: number, total: number, ext: string) => postFileName(post, i, total, ext);
 
 /**
  * A ordem de postagem da peça no mês, para a peça que ainda não tem número: a posição dela entre as peças do cliente

@@ -10,7 +10,7 @@ import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
 import { postedDirIn, postedName, squadName } from '../clients/month.ts';
 import { squadKey } from '../clients/squads.ts';
-import { AUTO_MOVE_DISTANCE, type ClientReport, squadReport, whatsappText } from '../feed/core.ts';
+import { AUTO_MOVE_DISTANCE, type ClientReport, calendarText, squadReport } from '../feed/core.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
 import { readSquads, scanClient, squadsFile, type SquadClient } from '../feed/scan.ts';
@@ -73,7 +73,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
       ...rep, clients,
       squad: { id: squad.id, nome: squad.nome, socialMedia: squad.socialMedia, design: squad.design },
       squads: squads.map((s) => ({ id: s.id, nome: s.nome })),
-      whatsapp: whatsappText(squad.nome, rep), machine: machineName(), ms: Date.now() - started,
+      calendario: calendarText(squad.nome, clients, period.from.slice(0, 7)), machine: machineName(), ms: Date.now() - started,
     };
   });
 
@@ -203,7 +203,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
         const imgs = files.filter((f) => !(fmt === 'reels' && /\.(mp4|mov)$/i.test(f)));
         files.forEach((f) => {
           const i = Math.max(0, imgs.indexOf(f));
-          pairs.push([f, path.join(path.dirname(f), squadName({ number: b.data.number!, date: p?.date, format: fmt, theme: p?.theme ?? path.basename(f, path.extname(f)) }, i, imgs.length, path.extname(f)))]);
+          pairs.push([f, path.join(path.dirname(f), squadName({ date: p?.date, format: fmt, theme: p?.theme ?? path.basename(f, path.extname(f)) }, i, imgs.length, path.extname(f)))]);
         });
       }
     } else {

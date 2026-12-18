@@ -16,7 +16,7 @@ import { OrderNamesDialog } from './OrderNames';
 /**
  * Gestão mensal do squad: cada cliente com as quatro etapas do mês (ensaio, conteúdo feito, aprovado, programado) e,
  * ao abrir um cliente, as peças da pasta do mês para arrastar até os dias do calendário. Mudar o dia já acerta a ordem e
- * o dia no nome; "Organizar nomes" passa a pasta inteira para o padrão `NN AAAA-MM-DD - LL Formato – Tema` (com prévia e desfazer).
+ * o dia no nome; "Organizar nomes" passa a pasta inteira para o padrão `AAAA-MM-DD Formato – Tema – LL` (com prévia e desfazer).
  */
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -223,10 +223,10 @@ export function MonthOrganizer({ row, mes, label, onBack, onShift }: { row: Mont
     if (files.length < 2 || !carTheme.trim()) return;
     setMerging(true);
     try {
-      const r = await api<{ id: string | null; renamed: RenamePlan[]; number: number }>(`${url}/carrossel`, { body: { files, theme: carTheme.trim() } });
+      const r = await api<{ id: string | null; renamed: RenamePlan[] }>(`${url}/carrossel`, { body: { files, theme: carTheme.trim() } });
       setSel([]);
       if (r.id) setLastUndo(r.id);
-      notify(`Carrossel ${String(r.number).padStart(2, '0')} criado com ${files.length} lâminas.`);
+      notify(`Carrossel "${carTheme.trim()}" criado com ${files.length} lâminas.`);
     } catch (e) { notify((e as Error).message); }
     finally { setMerging(false); }
   };

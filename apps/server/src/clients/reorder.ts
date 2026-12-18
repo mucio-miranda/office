@@ -15,7 +15,7 @@ import { squadKey } from './squads.ts';
 
 /**
  * Conteúdo do mês → pasta do Drive: mudar o dia de uma peça, juntar um carrossel ou clicar em "Organizar nomes" deixa
- * o `NN` e o dia dos arquivos como as peças aparecem no calendário. Cada ação vira um registro só em
+ * o dia na frente do nome dos arquivos como as peças aparecem no calendário (`AAAA-MM-DD Formato – Tema`). Cada ação vira um registro só em
  * `folder_renames`, que desfaz nomes e datas juntos.
  */
 
@@ -53,21 +53,21 @@ const postsOfClient = (office: Office, client: Client) => all<ContentPost>('SELE
 function toOrder(rep: ClientReport, planned: Record<string, string>, posts: ContentPost[]): OrderPiece[] {
   const themes = new Map(posts.filter((p) => p.status !== 'cancelado').flatMap((p) => postFiles(p).map((f): [string, string] => [f, p.theme])));
   const booked = new Set(posts.filter((p) => p.status === 'programado').flatMap(postFiles));
-  return rep.pieces.map(({ piece, state, suggested }) => {
+  return rep.pieces.map(({ piece, state, suggested, feed }) => {
     const day = piece.files.map((f) => planned[f.toLowerCase()]).find(Boolean) ?? null;
     // arquivo com nome solto (sem número nem formato): o tema bom é o do post do calendário
-    const loose = piece.files.every((f) => parseFeedName(f)?.number == null && !/^\s*(\d{4}-\d{2}-\d{2}\s+)?(est[aá]tico|carrossel|reels?|stop)\b/i.test(path.basename(f)));
+    const loose = piece.files.every((f) => parseFeedName(f)?.number == null && !/^\s*(\d{4}-\d{2}-\d{2}(_postado)?\s+)?(est[aá]tico|carrossel|reels?|stop)\b/i.test(path.basename(f)));
     const theme = (loose && piece.files.map((f) => themes.get(f.toLowerCase())).find(Boolean)) || piece.theme;
     // agendado com hora: o dia é o do agendamento, mesmo que já tenha passado e o feed ainda não mostre
     const date = day && piece.files.some((f) => booked.has(f.toLowerCase())) ? day : suggested ?? day;
     return {
       month: piece.month, kind: piece.kind, number: piece.number, format: officeFormat(piece.format), keepName: piece.format === 'stopmotion' || /^capa\b/i.test(piece.theme),
-      theme, files: piece.files, date, chosen: !!day, fixed: !!day && day === date, live: state === 'publicado' || piece.kind === 'postado',
+      theme, files: piece.files, date, chosen: !!day, fixed: !!day && day === date, live: state === 'publicado' || piece.kind === 'postado', aired: feed?.date ?? null,
     };
   });
 }
 
-/** Renomeia o que mudou de número por causa das peças `files` (nas pastas dos meses delas). */
+/** Põe o dia novo no nome das peças `files` (e de quem tem no nome um dia que não é mais o do calendário). */
 async function follow(office: Office, client: Client, mes: string, until: string | null, files: string[]) {
   const rep = await calendarOf(office, client, mes, until);
   if (!rep) return { renamed: [] as RenamePlan[], skipped: [] as string[] };
@@ -118,7 +118,7 @@ export async function followSave<T>(office: Office, client: Client, items: { id?
 
 export interface MoveItem { files: string[]; date: string | null; format?: PostFormat | null; theme: string; posted?: boolean }
 
-/** Põe cada peça no dia escolhido (duas quando trocam de lugar) e renomeia pela ordem nova. */
+/** Põe cada peça no dia escolhido (duas quando trocam de lugar) e o dia no nome dos arquivos. */
 export const movePieces = (office: Office, client: Client, mes: string, until: string | null, items: MoveItem[], by: string) =>
   changeDates(office, client, mes, until, items.flatMap((i) => i.files), by, () => {
     for (const it of items) {
@@ -128,7 +128,7 @@ export const movePieces = (office: Office, client: Client, mes: string, until: s
     return null;
   });
 
-/** "Organizar nomes": a pasta do mês inteira na ordem do calendário. Com `preview`, só devolve o plano. */
+/** "Organizar nomes": a pasta do mês inteira com o dia do calendário na frente do nome. Com `preview`, só devolve o plano. */
 export function organizeNames(office: Office, client: Client, mes: string, until: string | null, by: string, preview: boolean) {
   return inTurn(client.id, async () => {
     const posts = postsOfClient(office, client);
@@ -156,26 +156,15 @@ export function organizeNames(office: Office, client: Client, mes: string, until
 }
 
 /**
- * Junta peças num carrossel. Com `primary`, a primeira peça é o post clicado no calendário: fica com o dia, o número e o
- * tema dela, e os posts das outras saem do calendário.
+ * Junta peças num carrossel. Com `primary`, a primeira peça é o post clicado no calendário: fica com o dia e o tema dela,
+ * e os posts das outras saem do calendário.
  */
 export function joinCarousel(office: Office, client: Client, mes: string, until: string | null, files: string[], theme: string, primary: boolean, by: string) {
   return inTurn(client.id, async () => {
     const before = postSnapshot(office.id, client.id);
     const res = mergeCarousel(office, client, mes, files, theme, primary, by);
     if (typeof res === 'string') return res;
-    let { renamed, number, files: out } = res;
-    // sem número antes, ganhou o próximo livre: se ela tem dia, vai para o lugar certo da ordem
-    if (res.numbered) {
-      try {
-        const more = (await follow(office, client, mes, until, out)).renamed;
-        const next = new Map(more.map((r) => [r.from.toLowerCase(), r.to]));
-        const mine = new Set(renamed.map((r) => r.to.toLowerCase()));
-        renamed = [...renamed.map((r) => ({ from: r.from, to: next.get(r.to.toLowerCase()) ?? r.to })), ...more.filter((r) => !mine.has(r.from.toLowerCase()))].filter((r) => r.from !== r.to);
-        out = out.map((f) => next.get(f.toLowerCase()) ?? f);
-        number = parseFeedName(out[0])?.number ?? number;
-      } catch { /* o carrossel está feito; a ordem se acerta no "Organizar nomes" */ }
-    }
-    return { id: saveRenames(office.id, client.id, mes, renamed, before, by), renamed, number, files: out };
+    const { renamed, files: out } = res;
+    return { id: saveRenames(office.id, client.id, mes, renamed, before, by), renamed, files: out };
   });
 }

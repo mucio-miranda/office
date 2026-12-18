@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeedName } from './names.ts';
-import { type DriveFile, type FeedPost, type FeedSnapshot, clientReport, groupFiles, hamming, squadReport, themeDateConflict, whatsappText } from './core.ts';
+import { type DriveFile, type FeedPost, type FeedSnapshot, calendarText, clientReport, groupFiles, hamming, squadReport, themeDateConflict, whatsappText } from './core.ts';
 import { addDays, easter, holidayOf, workdays, workdaysSince } from './workdays.ts';
 import { altDate, brDay, cleanHandle, markPinned, oldestOf, shortcodeDate, toFeedPost } from './instagram.ts';
 
@@ -13,6 +13,14 @@ const ctx = { year: 2026, month: 12 };
 const pick = (f: string) => { const p = parseFeedName(f, ctx); return p && [p.number, p.date, p.format, p.slide, p.variant, p.cover, p.posted, p.theme]; };
 
 // ---------- parser de nomes ----------
+
+test('nomes: padrão de 18/12/2026 (dia na frente, sem número, lâmina no fim)', () => {
+  assert.deepEqual(pick('2026-12-18 Carrossel – Férias – 02.png'), [null, '2026-12-18', 'carrossel', '2', null, false, false, 'Férias']);
+  assert.deepEqual(pick('2026-12-18_postado Estático – Aviso.png'), [null, '2026-12-18', 'estatico', null, null, false, true, 'Aviso']);
+  assert.deepEqual(pick('2026-12-21 Reels – Conta – capa.png'), [null, '2026-12-21', 'reels', null, null, true, false, 'Conta']);
+  assert.deepEqual(pick('2026-12-18 - 02 Carrossel – Férias.png'), [null, '2026-12-18', 'carrossel', '2', null, false, false, 'Férias']);
+  assert.deepEqual(pick('Carrossel – Férias – 02.png'), [null, null, 'carrossel', '2', null, false, false, 'Férias']);
+});
 
 test('nomes: padrão de 17/12/2026 (ordem, dia e lâmina)', () => {
   assert.deepEqual(pick('03 2026-12-18 - 02 Carrossel – Férias.png'), [3, '2026-12-18', 'carrossel', '2', null, false, false, 'Férias']);
@@ -321,4 +329,17 @@ test('lâmina com título ou "slide-01" no nome: tudo do mesmo carrossel (Dr. Al
   const files = ['Carrossel - 15-12 Fui intimado – Fui intimado - 1 - Capa.png', 'Carrossel - 15-12 Fui intimado – Fui intimado - 2 - Em que condição.png', 'Carrossel - 15-12 Fui intimado – Fui intimado - 3 - Testemunha.png',
     '2026-12-01 TERÇA - OTOPLASTIA – slide-01.png', '2026-12-01 TERÇA - OTOPLASTIA – slide-02.png'].map((f) => ({ path: `${d}/${f}`, month: '2026-12', kind: 'raiz' as const }));
   assert.deepEqual(groupFiles(files).map((p) => [p.theme, p.date, p.format, p.slides]), [['Fui intimado', '2026-12-15', 'carrossel', 3], ['TERÇA – OTOPLASTIA', '2026-12-01', 'carrossel', 2]]);
+});
+
+test('calendário para o WhatsApp: nome do arquivo e dia do nome, em ordem, carrossel pela 1ª lâmina', () => {
+  const files = ['03 2026-12-21 Reels – Faz conta.mp4', '03 2026-12-21 Reels – Faz conta – capa.png', '01 2026-12-17 Estático – Natal.png',
+    '02 2026-12-18 - 02 Carrossel – Férias.png', '02 2026-12-18 - 01 Carrossel – Férias.png', 'Foto solta.jpg']
+    .map((f): DriveFile => ({ path: `X/${f}`, month: '2026-12', kind: 'raiz' }));
+  const pieces = groupFiles(files).map((piece) => ({ piece, state: 'estoque' as const, feed: null, distance: null, suggested: null }));
+  const text = calendarText('Squad A', [{ name: 'Cliente', pieces }, { name: 'Vazio', pieces: [] }], '2026-12');
+  assert.equal(text, ['*Calendário de dezembro de 2026 · Squad A*', '', '*Cliente*',
+    '• 17/12 qui · 01 2026-12-17 Estático – Natal.png',
+    '• 18/12 sex · 02 2026-12-18 - 01 Carrossel – Férias.png (2 lâminas)',
+    '• 21/12 seg · 03 2026-12-21 Reels – Faz conta.mp4',
+    '• sem data · Foto solta.jpg', '', '*Vazio*', 'sem posts na pasta do mês'].join('\n'));
 });

@@ -30,7 +30,7 @@ interface ClientRep {
   summary: { postedInMonth: Record<Letter, number>; postedTotal: number; stock: Record<Letter, number>; stockTotal: number; emptyDays: string[]; pastEmpty: string[]; lastPost: string | null; daysSinceLast: number | null };
 }
 interface Report {
-  period: { from: string; to: string }; today: string; missing: number; ms: number; machine: string; whatsapp: string;
+  period: { from: string; to: string }; today: string; missing: number; ms: number; machine: string; calendario: string;
   days: { date: string; weekend: boolean; holiday: string | null; workday: boolean }[];
   clients: ClientRep[]; squad: { id: string; nome: string }; squads: { id: string; nome: string }[];
 }
@@ -140,7 +140,6 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
     catch (e) { notify((e as Error).message); }
   };
 
-  /** NN da ordem: quantos dias com post o mês do cliente tem até esse dia (incluindo ele). */
   /** Formato da peça no registro de posts do Office. */
   const postFormat = (f: string | null) => (f === 'carrossel' ? 'carrossel' : f === 'reels' || f === 'stopmotion' ? 'reels' : f === 'story' ? 'story' : 'estatico');
   const moveItem = (piece: Piece, date: string) => ({ files: piece.files, date, format: postFormat(piece.format), theme: piece.theme });
@@ -175,9 +174,9 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
     if (!office) return;
     const { c } = v;
     try {
-      const r = await api<{ id: string | null; files: string[]; number: number }>(`/api/offices/${office.id}/clients/${c.officeClientId}/mes/${main.month}/carrossel`,
+      const r = await api<{ id: string | null; files: string[] }>(`/api/offices/${office.id}/clients/${c.officeClientId}/mes/${main.month}/carrossel`,
         { body: { files: [...main.files, ...extra.files], theme: carouselTheme(main.theme), principal: true, ate: to } });
-      const text = `${c.name}: "${extra.theme}" entrou no carrossel ${String(r.number).padStart(2, '0')}, agora com ${r.files.length} lâminas.`;
+      const text = `${c.name}: "${extra.theme}" entrou no carrossel "${carouselTheme(main.theme)}", agora com ${r.files.length} lâminas.`;
       notify(text);
       setUndo(r.id ? { id: r.id, text } : null);
       const fresh = (await load())?.clients.find((x) => x.id === c.id);
@@ -205,7 +204,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
     } catch (e) { notify((e as Error).message); }
   };
 
-  const copyWhats = async () => { if (!data) return; await navigator.clipboard.writeText(data.whatsapp); notify('Resumo copiado. Cole no grupo do squad.'); };
+  const copyCalendar = async () => { if (!data) return; await navigator.clipboard.writeText(data.calendario); notify('Calendário copiado: os posts do mês de cada cliente, pelo nome do arquivo e o dia. Cole no WhatsApp.'); };
 
   const days = data?.days.filter((d) => d.workday || data.clients.some((c) => c.cells[d.date]?.length)) ?? [];
   const current = data?.clients.find((c) => c.id === detail) ?? null;
@@ -278,7 +277,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
             {can && <button className="primary" disabled={!!reading || !withHandle.length} onClick={() => readFeed(withHandle)}>
               {reading ? <><RefreshCw size={14} className="spin" /> Lendo {reading}…</> : <><Instagram size={14} /> {noneRead ? 'Ler o Instagram' : 'Ler o Instagram de novo'}</>}
             </button>}
-            <button disabled={noneRead} onClick={copyWhats} title={noneRead ? 'Leia o Instagram antes' : 'Copia o resumo no formato do grupo do squad'}><ClipboardCopy size={14} /> Copiar resumo</button>
+            <button onClick={copyCalendar} title="Copia, para o WhatsApp, os posts do mês de todos os clientes do squad: nome do arquivo e o dia que está no nome, em ordem"><ClipboardCopy size={14} /> Copiar calendário</button>
             <button className="icon" disabled={loading} onClick={load} title="Ler as pastas do Drive de novo" aria-label="Ler o Drive de novo"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
           </div>
         </section>

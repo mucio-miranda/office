@@ -1357,14 +1357,14 @@ export async function api(app: FastifyInstance) {
     r.post('/api/offices/:officeId/clients/:id/mes/:mes/carrossel', async (req, reply) => {
       const c = monthCtx(req, reply, true);
       if (!c) return;
-      // `principal`: o primeiro arquivo é do post clicado no calendário, que fica com o dia e o número dele
+      // `principal`: o primeiro arquivo é do post clicado no calendário, que fica com o dia dele
       const b = body(z.object({ files: z.array(z.string().max(600)).min(2).max(40), theme: z.string().min(1).max(200), principal: z.boolean().default(false), ate: until }), req, reply);
       if (!b) return;
       if (!b.files.every((f) => inside(c.officeId, f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora das pastas do escritório ou que não existe mais. Atualize a página.' });
       try {
         const res = await joinCarousel(c.office, c.client, c.mes, b.ate ?? null, b.files, b.theme, b.principal, `user:${req.user.id}`);
         if (typeof res === 'string') return reply.code(409).send({ error: res });
-        logActivity(c.officeId, `user:${req.user.id}`, 'juntou um carrossel', `${c.client.name} ${c.mes}: ${String(res.number).padStart(2, '0')} ${b.theme} (${res.files.length} lâminas)`);
+        logActivity(c.officeId, `user:${req.user.id}`, 'juntou um carrossel', `${c.client.name} ${c.mes}: ${b.theme} (${res.files.length} lâminas)`);
         monthChanged(c.officeId);
         return res;
       } catch (e) { return reply.code(409).send({ error: `Nada mudou: ${(e as Error).message}` }); }

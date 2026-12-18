@@ -9,7 +9,7 @@ import { IMG } from '../lib/media';
 /**
  * Posts: a página da social media. Mostra, mês a mês e cliente por cliente, o que já está pronto na pasta do mês no Drive,
  * o que ainda está em produção, o que foi agendado e o que foi ao ar. Copiar a legenda, abrir no Drive, agendar com dia e
- * hora e marcar como postado sem sair daqui. Mudar o dia acerta o número (NN) dos arquivos; postado move para POSTADOS.
+ * hora e marcar como postado sem sair daqui. Mudar o dia acerta o dia no nome dos arquivos; postado move para POSTADOS.
  */
 
 type State = 'producao' | 'pronto' | 'agendado' | 'postado';

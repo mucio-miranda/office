@@ -57,11 +57,16 @@ test('agrupa as lâminas em peças, marca as postadas e liga ao post do calendá
 });
 
 test('nome no padrão do squad', () => {
-  assert.equal(squadName({ number: 4, format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '04_postado Estático – A B teste.png');
-  assert.equal(squadName({ number: 3, format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), '03 - 02 Carrossel – Mitos.png');
-  const full = squadName({ number: 3, date: '2026-12-18', format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png');
-  assert.equal(full, '03 2026-12-18 - 02 Carrossel – Mitos.png');
-  assert.deepEqual(parseName(full), { number: 3, posted: false, date: '2026-12-18', format: 'carrossel', theme: 'Mitos', slide: 2 });
+  // padrão de 18/12/2026: o dia na frente, sem número; a lâmina no fim
+  assert.equal(squadName({ date: '2026-12-20', format: 'estatico', theme: 'A/B: teste?' }, 0, 1, '.PNG', true), '2026-12-20_postado Estático – A B teste.png');
+  assert.equal(squadName({ format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png'), 'Carrossel – Mitos – 02.png');
+  const full = squadName({ date: '2026-12-18', format: 'carrossel', theme: 'Mitos' }, 1, 5, '.png');
+  assert.equal(full, '2026-12-18 Carrossel – Mitos – 02.png');
+  assert.deepEqual(parseName(full), { number: null, posted: false, date: '2026-12-18', format: 'carrossel', theme: 'Mitos', slide: 2 });
+  assert.deepEqual(parseName('Carrossel – Mitos – 02.png'), { number: null, posted: false, date: null, format: 'carrossel', theme: 'Mitos', slide: 2 });
+  assert.deepEqual(parseName('2026-12-20_postado Estático – Mitos.png'), { number: null, posted: true, date: '2026-12-20', format: 'estatico', theme: 'Mitos', slide: null });
+  assert.deepEqual(parseName(squadName({ date: '2026-12-20', format: 'reels', theme: 'Bastidor' }, 0, 1, '.jpg')), { number: null, posted: false, date: '2026-12-20', format: 'reels', theme: 'Bastidor', slide: 0 });
+  // os nomes com número na frente continuam sendo lidos
   assert.deepEqual(parseName('05_postado 2026-12-20 - 01 Carrossel – Mitos.png'), { number: 5, posted: true, date: '2026-12-20', format: 'carrossel', theme: 'Mitos', slide: 1 });
   assert.deepEqual(parseName('05 2026-12-20 Reels – Bastidor – capa.jpg'), { number: 5, posted: false, date: '2026-12-20', format: 'reels', theme: 'Bastidor', slide: 0 });
 });
@@ -102,7 +107,7 @@ test('a pasta do mês: raiz, POSTADOS e vídeos; reservas, descartadas e mosaico
   assert.deepEqual(got, ['01 2026-11-03 Estático – A.png', 'POSTADOS/x.png', 'VÍDEOS – Novembro/POSTADOS/Reels – postado 2026-11-12 – W.mp4', 'VÍDEOS – Novembro/Reels – V.mp4']);
 });
 
-test('juntar como carrossel: ordem da seleção, próximo número livre e travas', () => {
+test('juntar como carrossel: ordem da seleção e travas', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'office-carrossel-'));
   const f = (n: string) => { const p = path.join(dir, n); writeFileSync(p, 'x'); return p; };
   const a = f('Torta de abacaxi – _SJR0061.jpg'), b = f('Torta de abacaxi – _SJR0069.jpg'), c = f('Torta de abacaxi – _SJR0071.jpg');
@@ -111,18 +116,16 @@ test('juntar como carrossel: ordem da seleção, próximo número livre e travas
   const pieces = groupPieces(monthFiles(dir));
   const r = carouselPlan(pieces, [c, a, b], 'Torta de abacaxi');
   assert.ok(typeof r !== 'string');
-  assert.equal(r.number, 17);
   assert.deepEqual(r.plan.map((x) => [path.basename(x.from), path.basename(x.to)]), [
-    ['Torta de abacaxi – _SJR0071.jpg', '17 - 01 Carrossel – Torta de abacaxi.jpg'],
-    ['Torta de abacaxi – _SJR0061.jpg', '17 - 02 Carrossel – Torta de abacaxi.jpg'],
-    ['Torta de abacaxi – _SJR0069.jpg', '17 - 03 Carrossel – Torta de abacaxi.jpg'],
+    ['Torta de abacaxi – _SJR0071.jpg', 'Carrossel – Torta de abacaxi – 01.jpg'],
+    ['Torta de abacaxi – _SJR0061.jpg', 'Carrossel – Torta de abacaxi – 02.jpg'],
+    ['Torta de abacaxi – _SJR0069.jpg', 'Carrossel – Torta de abacaxi – 03.jpg'],
   ]);
   // depois de renomear, a pasta lê como uma peça só
   runRenames(r.plan);
   const after = groupPieces(monthFiles(dir)).filter((p) => p.format === 'carrossel');
   assert.equal(after.length, 1);
   assert.equal(after[0].files.length, 3);
-  assert.equal(after[0].number, 17);
   assert.equal(carouselPlan(pieces, [a], 'X'), 'Escolha pelo menos duas imagens para o carrossel.');
   assert.match(carouselPlan(groupPieces(monthFiles(dir)), [after[0].files[0], v], 'X') as string, /só de imagens/);
 });
