@@ -36,6 +36,21 @@ export interface Piece {
   slides: number;
   /** Impressões (dHash) dos arquivos de `probe`, quando já calculadas. */
   hashes?: (string | null)[];
+  /** Impressões finas (hash.ts, `fineFile`) na mesma ordem de `hashes`; vídeo fica sem (null). */
+  fines?: (string | null)[];
+  /**
+   * Carrossel: um arquivo de cada uma das outras lâminas (ou opções). A equipe às vezes posta as lâminas como posts
+   * separados, em dias diferentes (Bolo de Mãe, dezembro de 2026); cada uma acha o seu post pelo conteúdo. Até duas
+   * versões por lâmina (com e sem assinatura), como na 1ª.
+   */
+  slideProbe?: string[][];
+  slideHashes?: (string | null)[][];
+  slideFines?: (string | null)[][];
+  /**
+   * Vídeo sem capa: outros quadros (segundos 0, 2 e 3; o `probe` já é o do segundo 1). A capa no Instagram costuma ser
+   * outro momento do vídeo (Bolo de Mãe, 18/12/2026: "Bolo de morango" a 13 bits no segundo 1 e a 1 bit no segundo 2).
+   */
+  videoFrames?: string[];
 }
 
 export interface FeedPost {
@@ -66,6 +81,9 @@ export interface FeedSnapshot {
 
 const VARIANT_RANK = (v: string | null) => (v == null ? 1 : /com (assinatura|logo)/i.test(v) ? 0 : /sem logo|sem assinatura/i.test(v) ? 2 : 3);
 const isVideo = (f: string) => /\.(mp4|mov|m4v|webm)$/i.test(f);
+const VIDEO_SECONDS = [0, 2, 3];
+/** Um quadro do vídeo em outro segundo: `arquivo|t=2` (o `|` não existe em nome de arquivo do Windows); hash.ts entende. */
+export const videoFrame = (file: string, t: number) => `${file}|t=${t}`;
 
 export function groupFiles(files: DriveFile[]): Piece[] {
   type G = Piece & { meta: { file: string; slide: string | null; variant: string | null; cover: boolean }[] };
@@ -113,11 +131,17 @@ export function groupFiles(files: DriveFile[]): Piece[] {
     if (isVideoFormat(g.format)) {
       const covers = meta.filter((x) => !isVideo(x.file)).sort((a, b) => VARIANT_RANK(a.variant) - VARIANT_RANK(b.variant));
       g.probe = covers.length ? covers.slice(0, 2).map((x) => x.file) : meta.filter((x) => isVideo(x.file)).slice(0, 1).map((x) => x.file);
+      if (!covers.length && g.probe[0]) g.videoFrames = VIDEO_SECONDS.map((t) => videoFrame(g.probe[0], t));
     } else {
       const order = (x: { slide: string | null }) => slideNo(x.slide) ?? (x.slide ? 50 : 1);
       const sorted = [...meta].sort((a, b) => order(a) - order(b) || (a.slide ?? '').localeCompare(b.slide ?? '', 'pt-BR', { numeric: true }) || VARIANT_RANK(a.variant) - VARIANT_RANK(b.variant));
       const first = sorted[0]?.slide ?? null;
       g.probe = sorted.filter((x) => x.slide === first).slice(0, 2).map((x) => x.file);
+      if (g.format === 'carrossel') {
+        const bySlide = new Map<string | null, string[]>();
+        for (const x of sorted) if (x.slide !== first && !isVideo(x.file)) (bySlide.get(x.slide) ?? bySlide.set(x.slide, []).get(x.slide)!).push(x.file);
+        g.slideProbe = [...bySlide.values()].map((v) => v.slice(0, 2));
+      }
     }
     g.files.sort((a, b) => path.basename(a).localeCompare(path.basename(b), 'pt-BR', { numeric: true }));
     return g;
@@ -129,6 +153,36 @@ export function groupFiles(files: DriveFile[]): Piece[] {
 export const MATCH_DISTANCE = 12;
 /** Mover sozinho para POSTADOS pede mais certeza que mostrar "no ar" (nos testes reais: postado 0–7, não postado 14+). */
 export const AUTO_MOVE_DISTANCE = 8;
+
+/**
+ * Correlação mínima entre as impressões finas para o par valer. Calibrado em 20/12/2026 nos 140 pares do feed de 8 clientes:
+ * a mesma arte (com ou sem assinatura, recomprimida pelo Instagram) dá 0,991 ou mais; as três artes diferentes que a impressão
+ * de 64 bits juntava deram 0,583 (Ana Catunda, advocacia criminal × Franca Viola, 12 bits), 0,693 (Bolo de Mãe, pudim × bolo
+ * de morango, 9 bits) e 0,548 (Fernanda, duas artes claras só de texto, 7 bits).
+ */
+export const SAME_IMAGE = 0.9;
+
+/** Correlação de Pearson entre duas impressões finas (base64 de pixels em cinza do mesmo tamanho). */
+export function correlation(a: string, b: string) {
+  const x = Buffer.from(a, 'base64'), y = Buffer.from(b, 'base64');
+  const n = Math.min(x.length, y.length);
+  if (!n || x.length !== y.length) return null;
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; }
+  mx /= n; my /= n;
+  let s = 0, sx = 0, sy = 0;
+  for (let i = 0; i < n; i++) { const u = x[i] - mx, v = y[i] - my; s += u * v; sx += u * u; sy += v * v; }
+  // imagem lisa (uma cor só): a conta não diz nada
+  if (sx < 1e-6 || sy < 1e-6) return null;
+  return s / Math.sqrt(sx * sy);
+}
+
+/** A impressão fina desmente a de 64 bits? Sem uma das duas (vídeo, miniatura que não baixou), não desmente. */
+const unlike = (a: string | null | undefined, b: string | null | undefined) => {
+  if (!a || !b) return false;
+  const r = correlation(a, b);
+  return r != null && r < SAME_IMAGE;
+};
 
 export function hamming(a: string, b: string) {
   let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`), n = 0;
@@ -146,35 +200,73 @@ export type PieceState =
   | 'nao-conferido'    // feed ainda não lido: não dá para dizer
   | 'fora-do-alcance'; // a leitura do feed não chegou tão longe (perfil sem posts tão antigos lidos)
 
-export interface Crossed { piece: Piece; state: PieceState; feed: FeedPost | null; distance: number | null }
+export interface Crossed {
+  piece: Piece; state: PieceState; feed: FeedPost | null; distance: number | null;
+  /** Outras lâminas do carrossel que foram ao ar como posts separados: o post e o arquivo da lâmina. */
+  extra?: { feed: FeedPost; file: string; distance: number }[];
+}
 
-/** `frames`: segunda opinião por enquadramento (frame.ts), arquivo → código do post → distância equivalente. */
-export function cross(pieces: Piece[], feed: FeedSnapshot | null, frames?: Record<string, Record<string, number>>) {
-  const pairs: { p: number; f: number; d: number }[] = [];
+/**
+ * `frames`: segunda opinião por enquadramento (frame.ts), arquivo → código do post → distância equivalente.
+ * `postFines`: impressão fina da miniatura de cada post (código → base64); com ela, o par que a fina desmente não vale.
+ */
+export function cross(pieces: Piece[], feed: FeedSnapshot | null, frames?: Record<string, Record<string, number>>, postFines?: Record<string, string | null>) {
+  const pairs: { p: number; f: number; d: number; d2: number }[] = [];
   const posts = feed?.posts ?? [];
   pieces.forEach((piece, p) => {
     posts.forEach((post, f) => {
       if (!post.hash) return;
-      let best: number | null = null;
-      for (const h of piece.hashes ?? []) if (h) { const d = hamming(h, post.hash); if (best == null || d < best) best = d; }
-      for (const f of piece.probe) { const d = frames?.[f]?.[post.code]; if (d != null && (best == null || d < best)) best = d; }
-      if (best == null) return;
+      const all: number[] = [];
+      (piece.hashes ?? []).forEach((h, i) => { if (h && !unlike(piece.fines?.[i], postFines?.[post.code])) all.push(hamming(h, post.hash!)); });
+      for (const f of piece.probe) { const d = frames?.[f]?.[post.code]; if (d != null) all.push(d); }
+      if (!all.length) return;
+      all.sort((a, b) => a - b);
       // vídeo com post de foto (ou o contrário) é raro: pesa contra, sem proibir
-      const d = best + (isVideoFormat(piece.format) !== (post.format === 'reels') ? 4 : 0);
-      if (d <= MATCH_DISTANCE) pairs.push({ p, f, d });
+      const d = all[0] + (isVideoFormat(piece.format) !== (post.format === 'reels') ? 4 : 0);
+      // empate: o 2º quadro mais parecido desempata. Vídeo de compilação ("Qual você escolhe") tem um trecho igual ao reels
+      // de um tema só ("Calda no pudim"), mas só nesse trecho (Bolo de Mãe, 18/12/2026)
+      if (d <= MATCH_DISTANCE) pairs.push({ p, f, d, d2: all[1] ?? 64 });
     });
   });
   // a menor distância primeiro (só o conteúdo decide; a data do nome não entra)
-  pairs.sort((a, b) => a.d - b.d);
+  pairs.sort((a, b) => a.d - b.d || a.d2 - b.d2);
   const usedP = new Map<number, { f: number; d: number }>(), usedF = new Set<number>();
   for (const x of pairs) {
     if (usedP.has(x.p) || usedF.has(x.f)) continue;
     usedP.set(x.p, { f: x.f, d: x.d });
     usedF.add(x.f);
   }
+  // 2ª volta: lâminas do carrossel postadas como posts únicos (foto do feed sem par × outra lâmina da peça)
+  const extra = new Map<number, { f: number; file: string; d: number }[]>();
+  const slidePairs: { p: number; f: number; file: string; d: number }[] = [];
+  pieces.forEach((piece, p) => {
+    (piece.slideProbe ?? []).forEach((versions, k) => {
+      posts.forEach((post, f) => {
+        if (usedF.has(f) || !post.hash || post.format !== 'estatico') return;
+        let best = 64;
+        versions.forEach((file, v) => {
+          const h = unlike(piece.slideFines?.[k]?.[v], postFines?.[post.code]) ? null : piece.slideHashes?.[k]?.[v];
+          // a mesma foto com outro enquadramento (frame.ts) também vale para a lâmina
+          for (const d of [h ? hamming(h, post.hash!) : null, frames?.[file]?.[post.code] ?? null]) if (d != null && d < best) best = d;
+        });
+        if (best <= MATCH_DISTANCE) slidePairs.push({ p, f, file: versions[0], d: best });
+      });
+    });
+  });
+  slidePairs.sort((a, b) => a.d - b.d);
+  const usedFile = new Set<string>();
+  for (const x of slidePairs) {
+    if (usedF.has(x.f) || usedFile.has(x.file)) continue;
+    usedF.add(x.f);
+    usedFile.add(x.file);
+    // carrossel sem par na 1ª lâmina: a lâmina que achou post decide que a peça foi ao ar
+    if (!usedP.has(x.p)) usedP.set(x.p, { f: x.f, d: x.d });
+    else (extra.get(x.p) ?? extra.set(x.p, []).get(x.p)!).push(x);
+  }
   const crossed: Crossed[] = pieces.map((piece, i) => {
     const m = usedP.get(i);
-    if (m) return { piece, state: 'publicado', feed: posts[m.f], distance: m.d };
+    const more = (extra.get(i) ?? []).map((x) => ({ feed: posts[x.f], file: x.file, distance: x.d }));
+    if (m) return { piece, state: 'publicado', feed: posts[m.f], distance: m.d, ...(more.length ? { extra: more } : {}) };
     return { piece, state: stateWithoutMatch(piece, feed), feed: null, distance: null };
   });
   const orphans = posts.filter((_, i) => !usedF.has(i));
@@ -228,6 +320,8 @@ export interface ClientInput {
   feed: FeedSnapshot | null;
   /** Impressões já calculadas por arquivo. */
   hashes?: Record<string, string | null>;
+  /** Impressões finas por arquivo do Drive e por miniatura do feed (`post.thumb`). */
+  fines?: Record<string, string | null>;
   /** Data planejada no Office (arrastada no calendário), por caminho de arquivo em minúsculas. */
   planned?: Record<string, string>;
   /** Mesma foto com outro enquadramento (frame.ts), para o que a impressão não achou. */
@@ -253,8 +347,16 @@ export interface ClientReport {
 const zero = (): Record<Letter, number> => ({ E: 0, C: 0, R: 0 });
 
 export function clientReport(input: ClientInput, period: { from: string; to: string }, today: string): ClientReport {
-  const pieces = groupFiles(input.files).map((p) => ({ ...p, hashes: p.probe.map((f) => input.hashes?.[f] ?? null) }));
-  const { crossed, orphans } = cross(pieces, input.feed, input.frames);
+  const of = (m: Record<string, string | null> | undefined) => (f: string) => m?.[f] ?? null;
+  const pieces = groupFiles(input.files).map((p) => {
+    const specs = [...p.probe, ...(p.videoFrames ?? [])];
+    return {
+      ...p, hashes: specs.map(of(input.hashes)), fines: specs.map(of(input.fines)),
+      slideHashes: p.slideProbe?.map((v) => v.map(of(input.hashes))), slideFines: p.slideProbe?.map((v) => v.map(of(input.fines))),
+    };
+  });
+  const postFines = input.fines ? Object.fromEntries((input.feed?.posts ?? []).map((p) => [p.code, p.thumb ? input.fines![p.thumb] ?? null : null])) : undefined;
+  const { crossed, orphans } = cross(pieces, input.feed, input.frames, postFines);
   const month = today.slice(0, 7);
   const cells: Record<string, Cell[]> = {};
   const put = (d: string, c: Cell) => { (cells[d] ??= []).push(c); };
@@ -265,9 +367,11 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
   for (const post of input.feed?.posts ?? []) {
     if (post.pinned && post.date < period.from) continue;
     const c = crossed.find((x) => x.feed?.code === post.code);
+    const slide = c ? null : crossed.flatMap((x) => (x.extra ?? []).filter((e) => e.feed.code === post.code).map((e) => ({ x, file: e.file })))[0];
+    const piece = c?.piece ?? slide?.x.piece;
     put(post.date, {
-      state: 'publicado', letter: LETTER[post.format], theme: c ? c.piece.theme : `Fora do Drive (${post.format === 'reels' ? 'Reels' : post.format === 'carrossel' ? 'carrossel' : 'post'})`,
-      number: c?.piece.number ?? null, file: c ? fileOf(c.piece) : null, feed: post, pieceKey: c?.piece.key ?? null, approx: post.approx,
+      state: 'publicado', letter: LETTER[post.format], theme: piece ? piece.theme : `Fora do Drive (${post.format === 'reels' ? 'Reels' : post.format === 'carrossel' ? 'carrossel' : 'post'})`,
+      number: piece?.number ?? null, file: slide?.file ?? (c ? fileOf(c.piece) : null), feed: post, pieceKey: piece?.key ?? null, approx: post.approx,
     });
   }
   // 2. o estoque (pronto e fora do feed) ocupa os dias úteis vazios de hoje até a meta, pela ordem NN da pasta (sugestão, com asterisco)

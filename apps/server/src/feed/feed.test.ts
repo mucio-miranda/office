@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeedName } from './names.ts';
-import { type DriveFile, type FeedPost, type FeedSnapshot, calendarText, clientReport, groupFiles, hamming, squadReport, themeDateConflict, whatsappText } from './core.ts';
+import { type DriveFile, type FeedPost, type FeedSnapshot, SAME_IMAGE, calendarText, clientReport, correlation, groupFiles, hamming, videoFrame, squadReport, themeDateConflict, whatsappText } from './core.ts';
 import { addDays, easter, holidayOf, workdays, workdaysSince } from './workdays.ts';
 import { altDate, brDay, cleanHandle, markPinned, oldestOf, shortcodeDate, toFeedPost } from './instagram.ts';
 
@@ -342,4 +342,78 @@ test('calendário para o WhatsApp: nome do arquivo e dia do nome, em ordem, carr
     '• 18/12 sex · 02 2026-12-18 - 01 Carrossel – Férias.png (2 lâminas)',
     '• 21/12 seg · 03 2026-12-21 Reels – Faz conta.mp4',
     '• sem data · Foto solta.jpg', '', '*Vazio*', 'sem posts na pasta do mês'].join('\n'));
+});
+
+test('lâminas postadas como posts separados e reels pela capa em outro segundo (Bolo de Mãe, 18/12/2026)', () => {
+  const dir = 'H:/REDES SOCIAIS/2026-12 Dezembro – Bolo de Mãe/POSTADO/';
+  const vid = 'H:/REDES SOCIAIS/2026-12 Dezembro – Bolo de Mãe/VÍDEOS – Dezembro/POSTADOS/';
+  const at = (p: string): DriveFile => ({ path: p, month: '2026-12', kind: 'postado' });
+  const g = (n: string) => `${dir}2026-12-04 Carrossel – Bolo de ganache – ${n}`;
+  const calda = `${vid}2026-11-26 Reels – Calda no pudim.mp4`, qual = `${vid}2026-12-10 Reels – Qual voce escolhe.mp4`;
+  const files = [g('01 – com assinatura.png'), g('01 – sem logo.jpg'), g('03 – com assinatura.png'), g('03 – sem logo.jpg'), g('04 – com assinatura.png'), calda, qual].map(at);
+  // impressão a `k` bits de distância de outra
+  const near = (h: string, k: number) => (BigInt(`0x${h}`) ^ ((1n << BigInt(k)) - 1n)).toString(16).padStart(16, '0');
+  const [s1, s3, s4, other, cover] = ['1111222233334444', '5555666677778888', '9999aaaabbbbcccc', 'f0f0f0f00f0f0f0f', '0123456789abcdef'];
+  const hashes: Record<string, string> = {
+    [g('01 – com assinatura.png')]: s1, [g('01 – sem logo.jpg')]: near(s1, 1),
+    // a lâmina 03 bate pela versão sem logo (a com assinatura fica longe)
+    [g('03 – com assinatura.png')]: near(s3, 13), [g('03 – sem logo.jpg')]: near(s3, 2),
+    [g('04 – com assinatura.png')]: s4,
+    // a capa do reels é o segundo 2 da "Calda no pudim"; a compilação "Qual você escolhe" tem o mesmo trecho no segundo 1
+    [calda]: near(cover, 6), [videoFrame(calda, 0)]: near(cover, 9), [videoFrame(calda, 2)]: near(cover, 1), [videoFrame(calda, 3)]: near(cover, 5),
+    [qual]: near(cover, 1), [videoFrame(qual, 0)]: near(cover, 7), [videoFrame(qual, 2)]: near(other, 32), [videoFrame(qual, 3)]: near(other, 32),
+  };
+  const post = (code: string, date: string, hash: string, format: FeedPost['format'] = 'estatico'): FeedPost =>
+    ({ code, url: `https://www.instagram.com/p/${code}/`, format, date, approx: false, pinned: false, thumb: null, alt: '', hash });
+  const feed: FeedSnapshot = { handle: 'bolo', readAt: '2026-12-18T21:00:00Z', oldest: '2026-11-01', posts: [
+    post('L1', '2026-12-18', near(s1, 2)), post('L3', '2026-12-15', s3), post('L4', '2026-11-25', near(s4, 1)),
+    post('R1', '2026-11-26', cover, 'reels'), post('X', '2026-12-16', other),
+  ] };
+  const r = clientReport({ id: 'b', name: 'Bolo de Mãe', handle: 'bolo', files, scanAlerts: [], feed, hashes }, { from: '2026-12-01', to: '2026-12-31' }, '2026-12-18');
+  const cell = (d: string) => r.cells[d].find((c) => c.state === 'publicado')!;
+  assert.equal(path.basename(cell('2026-12-18').file!), '2026-12-04 Carrossel – Bolo de ganache – 01 – com assinatura.png');
+  assert.equal(path.basename(cell('2026-12-15').file!), '2026-12-04 Carrossel – Bolo de ganache – 03 – com assinatura.png');
+  assert.equal(path.basename(cell('2026-11-25').file!), '2026-12-04 Carrossel – Bolo de ganache – 04 – com assinatura.png');
+  assert.equal(cell('2026-11-26').theme, 'Calda no pudim');
+  // o post sem peça continua "fora do Drive"; a compilação fica sem post
+  assert.equal(cell('2026-12-16').file, null);
+  assert.deepEqual(r.orphans.map((o) => o.code), ['X']);
+  assert.equal(r.pieces.find((p) => p.piece.theme === 'Qual voce escolhe')!.state, 'estoque');
+});
+
+test('impressão fina desmente o par da de 64 bits: arte diferente com o mesmo desenho não é o mesmo post (Ana Catunda, 20/12/2026)', () => {
+  // 24x32 em cinza: `fine(f)` desenha a imagem pela função f(x, y)
+  const fine = (f: (x: number, y: number) => number) => Buffer.from(Array.from({ length: 24 * 32 }, (_, i) => Math.max(0, Math.min(255, Math.round(f(i % 24, Math.floor(i / 24))))))).toString('base64');
+  const retrato = fine((x, y) => (Math.hypot(x - 12, y - 12) < 7 ? 200 : 30) + (y > 22 ? 120 : 0));
+  const recomprimido = fine((x, y) => (Math.hypot(x - 12, y - 12) < 7 ? 196 : 34) + (y > 22 ? 117 : 0) + ((x * 7 + y * 3) % 5) - 2);
+  const outra = fine((x, y) => (Math.hypot(x - 10, y - 15) < 9 ? 150 : 25) + (y > 25 && x > 3 && x < 20 ? 200 : 0) + x * 2);
+  assert.ok(correlation(retrato, recomprimido)! >= 0.99);
+  assert.ok(correlation(retrato, outra)! < SAME_IMAGE);
+  assert.equal(correlation(retrato, fine(() => 40)), null);
+
+  const dir = 'H:/REDES SOCIAIS/2026-12 Dezembro – Dra. Ana Gabriela Catunda/';
+  const at = (p: string): DriveFile => ({ path: p, month: '2026-12', kind: 'raiz' });
+  const criminal = `${dir}2026-12-29 Estático – Por que escolhi a advocacia criminal.png`;
+  const familiar = `${dir}2026-12-08 Carrossel – Familiar preso no fim do ano – 01.png`;
+  const near = (h: string, k: number) => (BigInt(`0x${h}`) ^ ((1n << BigInt(k)) - 1n)).toString(16).padStart(16, '0');
+  const [hc, hf] = ['658c8e0e1217178c', '68894c0f4706170f'];
+  const post = (code: string, date: string, hash: string, format: FeedPost['format']): FeedPost =>
+    ({ code, url: `https://www.instagram.com/p/${code}/`, format, date, approx: false, pinned: false, thumb: `C:/thumbs/${code}.jpg`, alt: '', hash });
+  // o carrossel da Franca Viola ficou a 12 bits (no limite); o "Familiar preso" foi ao ar de verdade a 9 bits
+  const feed: FeedSnapshot = { handle: 'catundana', readAt: '2026-12-20T12:00:00Z', oldest: '2026-11-01', posts: [
+    post('FRANCA', '2026-12-18', near(hc, 12), 'carrossel'), post('FAMILIAR', '2026-12-08', near(hf, 9), 'carrossel'),
+  ] };
+  const input = { id: 'c', name: 'Ana Catunda', handle: 'catundana', files: [criminal, familiar].map(at), scanAlerts: [], feed, hashes: { [criminal]: hc, [familiar]: hf } };
+  const period = { from: '2026-12-01', to: '2026-12-31' };
+  const state = (r: ReturnType<typeof clientReport>, f: string) => r.pieces.find((p) => p.piece.files.includes(f))!;
+  // sem a impressão fina, como era: a peça que não saiu aparece postada em 18/12
+  assert.equal(state(clientReport(input, period, '2026-12-20'), criminal).feed?.code, 'FRANCA');
+  const fines = { [criminal]: retrato, 'C:/thumbs/FRANCA.jpg': outra, [familiar]: outra, 'C:/thumbs/FAMILIAR.jpg': fine((x, y) => (Math.hypot(x - 10, y - 15) < 9 ? 152 : 27) + (y > 25 && x > 3 && x < 20 ? 198 : 0) + x * 2) };
+  const r = clientReport({ ...input, fines }, period, '2026-12-20');
+  assert.equal(state(r, criminal).state, 'estoque');
+  assert.equal(state(r, familiar).feed?.code, 'FAMILIAR');
+  assert.deepEqual(r.orphans.map((o) => o.code), ['FRANCA']);
+  // miniatura sem impressão fina (não baixou): vale a de 64 bits, como antes
+  const semThumb = clientReport({ ...input, fines: { [criminal]: retrato } }, period, '2026-12-20');
+  assert.equal(state(semThumb, criminal).feed?.code, 'FRANCA');
 });
