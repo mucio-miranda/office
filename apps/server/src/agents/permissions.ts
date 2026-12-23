@@ -72,7 +72,7 @@ export function recordWorkerSkills(office: Pick<Office, 'rootPath'>, worker: str
   if (ref) {
     if (git.skillsState(office).remote) {
       try { git.pushSkills(office); note = ` Registrado no histórico das skills (${ref}) e enviado.`; }
-      catch { note = ` Registrado no histórico das skills (${ref}); o envio falhou e fica em Equipe > Skills > Enviar agora.`; }
+      catch { note = ` Registrado no histórico das skills (${ref}); o envio falhou e fica em Ajustes > Skills > Enviar agora.`; }
     } else note = ` Registrado no histórico das skills (${ref}).`;
   }
   return `${worker} alterou as skills com permissão de ${u.byName}: ${rel.slice(0, 8).join(', ')}${rel.length > 8 ? ` e mais ${rel.length - 8}` : ''}.${note}`;

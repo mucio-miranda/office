@@ -96,7 +96,7 @@ export function decideHelper(officeId: string, id: string, approve: boolean, by:
     if (parentJob) deliverToJob(parentJob.id, `Seu pedido de ajudante ("${r.task.slice(0, 120)}") não foi aprovado. Siga você mesmo com essa parte.`, 'Pedido de ajudante recusado', by);
     return null;
   }
-  if (activeWorkers(officeId).length >= MAX_WORKERS) throw new Error(`O escritório já tem ${MAX_WORKERS} funcionários ativos. Arquive alguém em Equipe antes.`);
+  if (activeWorkers(officeId).length >= MAX_WORKERS) throw new Error(`O escritório já tem ${MAX_WORKERS} funcionários ativos. Arquive um chat antes.`);
   const helpers = all<Worker>("SELECT * FROM workers WHERE client_id = ? AND role = 'ajudante' AND archived_at IS NULL", r.clientId);
   if (helpers.length >= MAX_HELPERS_PER_CLIENT) throw new Error(`Este cliente já tem ${MAX_HELPERS_PER_CLIENT} ajudantes trabalhando. Espere um terminar.`);
   const asker = one<Worker>('SELECT * FROM workers WHERE id = ?', r.workerId);

@@ -489,34 +489,3 @@ export function whatsappText(squadName: string, rep: ReturnType<typeof squadRepo
   lines.push('', `📌 Faltam ${rep.missing} post${rep.missing === 1 ? '' : 's'} para fechar a meta de ${br(rep.period.to)}.`);
   return lines.join('\n');
 }
-
-const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-
-/**
- * Calendário do mês para a social media (botão "Copiar calendário"): todos os posts da pasta do mês de cada cliente, pelo
- * nome do arquivo e pela data que está no nome, em ordem de dia. Carrossel aparece pela 1ª lâmina com o total; reels, pelo
- * vídeo. Peça sem data no nome vai para o fim, como "sem data".
- */
-export function calendarText(squadName: string, clients: Pick<ClientReport, 'name' | 'pieces'>[], month: string) {
-  const [y, m] = month.split('-').map(Number);
-  const lines = [`*Calendário de ${MESES[m - 1]} de ${y} · ${squadName}*`];
-  for (const c of clients) {
-    const items = c.pieces.filter((x) => x.piece.month === month).map((x) => {
-      const p = x.piece;
-      const file = (isVideoFormat(p.format) ? p.files.find(isVideo) : null) ?? p.probe[0] ?? p.files[0];
-      const name = path.basename(file);
-      const date = parseFeedName(file, { year: y, month: m })?.date ?? null;
-      const live = x.state === 'publicado' || p.kind === 'postado';
-      return { date, number: p.number, name, extra: `${p.format === 'carrossel' && p.slides > 1 ? ` (${p.slides} lâminas)` : ''}${live ? ' ✅' : ''}` };
-    }).sort((a, b) => (a.date ?? '9').localeCompare(b.date ?? '9') || (a.number ?? 99) - (b.number ?? 99) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
-    lines.push('', `*${c.name}*`);
-    if (!items.length) { lines.push('sem posts na pasta do mês'); continue; }
-    for (const it of items) {
-      const day = it.date ? `${br(it.date)} ${SEMANA[new Date(`${it.date}T12:00:00Z`).getUTCDay()]}` : 'sem data';
-      lines.push(`• ${day} · ${it.name}${it.extra}`);
-    }
-  }
-  if (lines.some((l) => l.endsWith(' ✅'))) lines.push('', '✅ = já está no ar');
-  return lines.join('\n');
-}

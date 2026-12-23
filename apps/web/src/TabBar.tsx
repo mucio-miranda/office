@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   Activity, Archive as ArchiveIcon, Bot, Box, Brain, Briefcase, Calendar, CircleDollarSign, Clapperboard, Inbox, KanbanSquare, ListChecks,
-  MessageCircle, Plus, Send, SwatchBook, Users, X,
+  MessageCircle, Plus, Send, Settings, SwatchBook, X,
 } from 'lucide-react';
 import { isWorkerVisible } from '@office/shared';
 import { useStore, type Tab } from './lib/store';
@@ -15,7 +15,7 @@ import { PAGE_TITLE } from './panels/Panels';
 
 const ICON: Record<string, typeof Box> = {
   escritorio: Box, mesa: Inbox, moodboard: SwatchBook, cerebro: Brain, clientes: Briefcase, arquivo: ArchiveIcon, demandas: KanbanSquare,
-  calendario: Calendar, posts: Send, mes: ListChecks, financeiro: CircleDollarSign, video: Clapperboard, equipe: Users, atividade: Activity,
+  calendario: Calendar, posts: Send, mes: ListChecks, financeiro: CircleDollarSign, video: Clapperboard, equipe: Settings, atividade: Activity,
   agente: Bot, pessoa: MessageCircle,
 };
 
@@ -31,7 +31,7 @@ export function tabLabel(t: Tab, s: St): string {
     case 'clientes': return client?.name ?? base;
     case 'arquivo': return client ? `Arquivo · ${client.name}` : base;
     case 'moodboard': return client ? `Moodboard · ${client.name}` : base;
-    case 'demandas': return s.demands.find((d) => d.id === t.arg)?.title ?? base;
+    case 'demandas': return (s.tasks.find((x) => x.id === t.arg) ?? s.demands.find((d) => d.id === t.arg))?.title ?? base;
     default: return base;
   }
 }

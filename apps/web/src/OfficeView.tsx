@@ -1,8 +1,8 @@
-import { NewDemand } from './panels/NewDemand';
+import { TaskForm } from './panels/Tasks';
 import { MAX_WORKERS, WORKER_IDLE_HOURS, canSeeFinance, isWorkerVisible } from '@office/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, Bot, Box, Calendar, ChevronsUpDown, Clapperboard, CircleDollarSign, KanbanSquare, Menu, Search, Users, Hand, Clock, Keyboard, Circle,
+  Activity, Bot, Box, Settings, Calendar, ChevronsUpDown, Clapperboard, CircleDollarSign, KanbanSquare, Menu, Search, Users, Hand, Clock, Keyboard, Circle,
   LocateFixed, Navigation, RotateCcw, RotateCw, ChevronUp, ChevronDown, Map as MapIcon, Minus, Armchair, Compass, Palette as PaletteIcon,
   Paintbrush, Briefcase, Archive as ArchiveIcon, Inbox, SwatchBook,
   Brain, Tag, Plus, PanelLeftClose, PanelLeftOpen, CalendarCheck, Download,
@@ -19,7 +19,6 @@ import { Tour, startTour, tourSeen } from './office/Tour';
 import { HUMAN_DESKS, ROOMS, BOUNDS, isFixedAgent, roomCenter } from './office/layout';
 import { Pages, PAGE_TITLE } from './panels/Panels';
 import { TabBar, linkProps } from './TabBar';
-import { ThemeToggle } from './lib/ui';
 import { DecorUI, enterDecorate } from './office/decor/DecorUI';
 import { canDecorate, setEditing, useDecor } from './office/decor/state';
 import { THEMES, useTheme } from './lib/theme';
@@ -37,12 +36,12 @@ const NAV: { id: NavId; icon: typeof Box; label: string; key: string }[] = [
   { id: 'cerebro', icon: Brain, label: 'Cérebro', key: 'I' },
   { id: 'clientes', icon: Briefcase, label: 'Clientes', key: 'K' },
   { id: 'arquivo', icon: ArchiveIcon, label: 'Arquivo', key: 'J' },
-  { id: 'demandas', icon: KanbanSquare, label: 'Demandas', key: 'B' },
+  { id: 'demandas', icon: KanbanSquare, label: 'Tasks', key: 'B' },
   { id: 'calendario', icon: Calendar, label: 'Calendário', key: 'C' },
   { id: 'conferencia', icon: CalendarCheck, label: 'Conteúdo do mês', key: 'R' },
   { id: 'financeiro', icon: CircleDollarSign, label: 'Financeiro', key: 'F' },
   { id: 'video', icon: Clapperboard, label: 'Estúdio de vídeo', key: 'V' },
-  { id: 'equipe', icon: Users, label: 'Equipe', key: 'G' },
+  { id: 'equipe', icon: Settings, label: 'Ajustes', key: 'G' },
   { id: 'atividade', icon: Activity, label: 'Atividade', key: 'H' },
 ];
 const AGENT_LABEL = { livre: 'livre', trabalhando: 'trabalhando', aguardando: 'precisa de você', erro: 'erro' } as const;
@@ -244,8 +243,8 @@ export function OfficeView() {
               <span className="live-dot" /> Escritório ao vivo
             </button>
           )}
-          <button className="small" onClick={() => useStore.getState().askDemand({})} title="Abrir uma demanda e já começar a sessão do cliente"><Plus size={14} /> Nova demanda</button>
-          <button className="ghost small" onClick={() => setPalette(true)}><Search size={14} /> Buscar <kbd>Ctrl K</kbd></button>
+          <button className="small top-new" onClick={() => useStore.getState().askTask({})} title="Criar uma task e, se quiser, já iniciar com a IA"><Plus size={14} /> <span>Nova task</span></button>
+          <button className="ghost small top-find" aria-label="Buscar" onClick={() => setPalette(true)}><Search size={14} /> <span>Buscar</span> <kbd>Ctrl K</kbd></button>
         </header>
         <div className="world-page">
           <div className={`world-wrap ${inWorld ? '' : 'hidden'} ${drone ? 'drone' : ''} ${droneDragging ? 'dragging' : ''}`}>
@@ -277,7 +276,7 @@ export function OfficeView() {
       {palette && <Palette onClose={() => setPalette(false)} />}
       <PadHints items={padItems} />
       <PadPicker />
-      <NewDemandHost />
+      <NewTaskHost />
       {toast && <ToastView />}
     </div>
   );
@@ -334,7 +333,7 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: (
     keys.splice(keys.indexOf(target), 0, from);
     setNavOrder(keys.join(','));
   };
-  const openCount = demands.filter((d) => d.status !== 'entregue').length;
+  const openCount = useStore((s) => s.tasks).filter((t) => t.status !== 'entregue' && !t.archivedAt).length;
   // o que está parado esperando uma pessoa: decisão pedida no meio ou aprovação
   const deskCount = demands.filter((d) => jobs.some((j) => j.demandId === d.id && j.status === 'aguardando') || (d.stage === 'aprovacao' && d.status === 'aprovacao' && !jobs.some((j) => j.demandId === d.id && ['fila', 'rodando'].includes(j.status)))).length;
   const waiting = jobs.filter((j) => j.status === 'aguardando').length;
@@ -387,7 +386,6 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate: () => void; onSearch: (
           <option value="foco">Foco</option>
           <option value="ausente">Ausente</option>
         </select>
-        <ThemeToggle />
       </div>
     </aside>
   );
@@ -532,10 +530,10 @@ function DroneOverlay() {
 }
 
 function WorldHud() {
-  const { demands, jobs, myRoom } = useStore();
+  const { tasks, jobs, myRoom } = useStore();
   const presences = useStore((s) => s.presences);
   const today = new Date().toISOString().slice(0, 10);
-  const late = demands.filter((d) => d.status !== 'entregue' && d.dueDate && d.dueDate < today).length;
+  const late = tasks.filter((d) => d.status !== 'entregue' && !d.archivedAt && d.dueDate && d.dueDate < today).length;
   const waiting = jobs.filter((j) => j.status === 'aguardando').length;
   const running = jobs.filter((j) => j.status === 'rodando').length;
   const room = ROOMS.find((r) => r.id === myRoom);
@@ -557,7 +555,7 @@ function WorldHud() {
         <span title="Pessoas online"><Users size={13} /><b>{Object.keys(presences).length + 1}</b></span>
         <span title="Funcionários trabalhando"><Keyboard size={13} /><b>{running}</b></span>
         <span title="Esperando aprovação" style={waiting ? { color: 'var(--waiting)' } : undefined}><Hand size={13} /><b>{waiting}</b></span>
-        <span title="Demandas atrasadas" style={late ? { color: 'var(--error)' } : undefined}><Clock size={13} /><b>{late}</b></span>
+        <span title="Tasks atrasadas" style={late ? { color: 'var(--error)' } : undefined}><Clock size={13} /><b>{late}</b></span>
       </span>
     </div>
   );
@@ -681,7 +679,7 @@ function Chat({ inputRef }: { inputRef: React.RefObject<HTMLInputElement | null>
 }
 
 function Palette({ onClose }: { onClose: () => void }) {
-  const { workers, demands, clients, open, presences, members, user } = useStore();
+  const { workers, tasks, clients, open, presences, members, user } = useStore();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
@@ -700,12 +698,12 @@ function Palette({ onClose }: { onClose: () => void }) {
       ...ROOMS.map((r) => ({ icon: Box, label: `Ir para ${r.label}`, hint: r.key, run: () => goTo(roomCenter(r)) })),
       ...workers.filter((w) => isWorkerVisible(w)).map((w) => ({ icon: Bot, label: `${w.name} · IA · ${clients.find((c) => c.id === w.clientId)?.name ?? ''}`, hint: 'funcionário de IA', run: () => open('clientes', w.clientId) })),
       ...Object.values(presences).map((p) => ({ icon: Navigation, label: `Ir até ${p.name}`, hint: 'online', run: () => goToPerson(p) })),
-      ...demands.filter((d) => d.status !== 'entregue').map((d) => ({ icon: KanbanSquare, label: d.title, hint: 'demanda', run: () => open('demandas', d.id) })),
+      ...tasks.filter((d) => d.status !== 'entregue' && !d.archivedAt).map((d) => ({ icon: KanbanSquare, label: d.title, hint: 'task', run: () => open('demandas', d.id) })),
       ...clients.map((c) => ({ icon: Users, label: c.name, hint: 'cliente', run: () => open('clientes', c.id) })),
     ];
     const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     return all.filter((i) => norm(i.label).includes(norm(q))).slice(0, 12);
-  }, [q, workers, demands, clients, open, presences, members, user]);
+  }, [q, workers, tasks, clients, open, presences, members, user]);
   return (
     <div className="palette-bg" onClick={onClose}>
       <div className="palette" onClick={(e) => e.stopPropagation()}>
@@ -729,7 +727,7 @@ function Palette({ onClose }: { onClose: () => void }) {
 }
 
 
-function NewDemandHost() {
-  const { newDemand, askDemand } = useStore();
-  return newDemand ? <NewDemand agentId={newDemand.agentId} clientId={newDemand.clientId} onClose={() => askDemand(null)} /> : null;
+function NewTaskHost() {
+  const { newTask, askTask } = useStore();
+  return newTask ? <TaskForm t={newTask} onClose={() => askTask(null)} /> : null;
 }

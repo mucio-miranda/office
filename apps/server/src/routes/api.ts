@@ -3,6 +3,7 @@ import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
 import { registerConferencia } from './conferencia.ts';
 import { registerApresentacao } from './apresentacao.ts';
+import { registerTasks, taskResumedInChat } from './tasks.ts';
 import { applyTakes } from '../motion/takes.ts';
 import { ensureGrading } from '../motion/hyperframes.ts';
 import { registerMotion } from './motion.ts';
@@ -1010,6 +1011,7 @@ export async function api(app: FastifyInstance) {
     };
     registerConferencia(r, { commitSquads });
     registerApresentacao(r);
+    registerTasks(r);
     const squadBody = z.object({ nome: z.string().trim().min(2).max(60), socialMedia: z.string().trim().max(60).nullable().optional(), designProducao: z.string().trim().max(60).nullable().optional() });
     // squads: criar, mudar nome e pessoas, remover (o squads.json é o mesmo que as skills leem)
     r.post('/api/offices/:officeId/squads', async (req, reply) => {
@@ -1132,6 +1134,7 @@ export async function api(app: FastifyInstance) {
       if (!one('SELECT id FROM clients WHERE id = ? AND office_id = ?', id, officeId)) return reply.code(404).send({ error: 'Cliente não encontrado' });
       const err = clientMessage(officeId, id, b.text, `user:${req.user.id}`, b.demand ?? b.newRequest, b.interrupt, false, b.workerId);
       if (err) return reply.code(409).send({ error: err });
+      if (b.workerId) taskResumedInChat(b.workerId);
       return { ok: true };
     });
     // a sessão que trabalha num projeto de vídeo: a que citou a pasta (ou o nome) do projeto por último, sem contar os
@@ -1859,7 +1862,7 @@ export async function api(app: FastifyInstance) {
       const metrics = {
         month,
         demandsByStatus: byStatus,
-        overdue: sum("SELECT COUNT(*) v FROM demands WHERE office_id = ? AND status != 'entregue' AND due_date IS NOT NULL AND due_date < ?", today),
+        overdue: sum("SELECT COUNT(*) v FROM tasks WHERE office_id = ? AND archived_at IS NULL AND status != 'entregue' AND due_date IS NOT NULL AND due_date < ?", today),
         deliveredThisMonth: sum("SELECT COUNT(*) v FROM demands WHERE office_id = ? AND status = 'entregue' AND substr(updated_at,1,7) = ?", month),
         mrr: sum("SELECT SUM(monthly_fee) v FROM clients WHERE office_id = ? AND status = 'ativo'"),
         activeClients: sum("SELECT COUNT(*) v FROM clients WHERE office_id = ? AND status = 'ativo'"),

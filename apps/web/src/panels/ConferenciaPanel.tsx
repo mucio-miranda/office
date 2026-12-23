@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, Plus, RefreshCw, RotateCcw, Wand2, X, CalendarArrowUp } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, Plus, RefreshCw, RotateCcw, Wand2, X, CalendarArrowUp } from 'lucide-react';
 import { MONTH_STEPS, MONTH_STEP_LABEL, canWork, type MonthRow } from '@office/shared';
 import { MonthOrganizer, StepPill, carouselTheme, renamedText, type MoveResult } from './MonthPanel';
 import { OrderNamesDialog } from './OrderNames';
@@ -31,7 +31,7 @@ interface ClientRep {
   summary: { postedInMonth: Record<Letter, number>; postedTotal: number; stock: Record<Letter, number>; stockTotal: number; emptyDays: string[]; pastEmpty: string[]; lastPost: string | null; daysSinceLast: number | null };
 }
 interface Report {
-  period: { from: string; to: string }; today: string; missing: number; ms: number; machine: string; calendario: string;
+  period: { from: string; to: string }; today: string; missing: number; ms: number; machine: string;
   days: { date: string; weekend: boolean; holiday: string | null; workday: boolean }[];
   clients: ClientRep[]; squad: { id: string; nome: string }; squads: { id: string; nome: string }[];
 }
@@ -43,7 +43,6 @@ const br = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const weekdayOf = (d: string) => WEEK[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const todayStr = () => { const d = new Date(Date.now() - 3 * 3600_000); return d.toISOString().slice(0, 10); };
 const lastDay = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0, 12)).toISOString().slice(0, 10); };
-const nextYm = (ym: string) => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
 const hideBroken = (e: { currentTarget: HTMLImageElement }) => { e.currentTarget.style.visibility = 'hidden'; };
 const fmtCount = (r: Record<Letter, number>) => (['E', 'C', 'R'] as Letter[]).filter((l) => r[l]).map((l) => `${r[l]}${l}`).join(' ') || '0';
 const STATE_LABEL: Record<Crossed['state'], string> = { publicado: 'No feed', estoque: 'Estoque (não está no feed)', 'nao-conferido': 'Não conferido (leia o feed)', 'fora-do-alcance': 'Antiga demais para a leitura do feed' };
@@ -72,11 +71,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [mes, setMesState] = useState(() => chosenMonth ?? today.slice(0, 7));
   const setMes = (m: string) => { chosenMonth = m; setMesState(m); setData(null); setUndo(null); setView(null); };
   const from = `${mes}-01`;
-  const [untilDay, setUntilDay] = usePersisted<string>('office.conf.dia', '10');
-  const [metaKind, setMetaKind] = usePersisted<string>('office.conf.meta', 'fim');
-  const [custom, setCustom] = useState('');
-  const nextDayTo = `${nextYm(mes)}-${String(Math.min(28, Math.max(1, Number(untilDay) || 10))).padStart(2, '0')}`;
-  const to = metaKind === 'dia' ? nextDayTo : metaKind === 'outra' && custom >= from ? custom : lastDay(mes);
+  const to = lastDay(mes);
   const [monthRows, setMonthRows] = useState<MonthRow[]>([]);
   const [agenda, setAgenda] = useState<AgendaItem[]>([]);
   const [organize, setOrganize] = useState<string | null>(null);
@@ -96,7 +91,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [ordering, setOrdering] = useState<ClientRep | null>(null);
   const [show, setShow] = useState<ClientRep | null>(null);
   const [savedTab, setTab] = usePersisted<string>('office.conf.aba', 'geral');
-  const tab = savedTab === 'clientes' ? 'geral' : savedTab;
+  const tab = ['calendario', 'postar'].includes(savedTab) ? savedTab : 'geral';
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const asked = useRef(0);
@@ -122,11 +117,10 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   useEffect(() => {
     if (!office) return;
     let off = false;
-    Promise.all([...new Set([mes, to.slice(0, 7)])].map((m) => api<AgendaItem[]>(`/api/offices/${office.id}/agenda?mes=${m}`)))
-      .then((rs) => { if (off) return; const seen = new Set<string>(); setAgenda(rs.flat().filter((i) => (seen.has(i.key) ? false : (seen.add(i.key), true)))); })
+    api<AgendaItem[]>(`/api/offices/${office.id}/agenda?mes=${mes}`).then((r) => !off && setAgenda(r))
       .catch(() => {});
     return () => { off = true; };
-  }, [office?.id, mes, to.slice(0, 7), postsVersion]);
+  }, [office?.id, mes, postsVersion]);
   const monthRowOf = (c: ClientRep) => monthRows.find((r) => r.client.id === c.officeClientId) ?? null;
   const agendaOf = (c: ClientRep) => (c.officeClientId ? agenda.filter((i) => i.clientId === c.officeClientId) : []);
 
@@ -221,20 +215,15 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
     } catch (e) { notify((e as Error).message); }
   };
 
-  const copyCalendar = async () => { if (!data) return; await navigator.clipboard.writeText(data.calendario); notify('Calendário copiado: os posts do mês de cada cliente, pelo nome do arquivo e o dia. Cole no WhatsApp.'); };
-
   const days = data?.days.filter((d) => d.workday || data.clients.some((c) => c.cells[d.date]?.length)) ?? [];
   const current = data?.clients.find((c) => c.id === detail) ?? null;
   const withHandle = data?.clients.filter((c) => c.handle) ?? [];
-  const read = data?.clients.filter((c) => c.feedReadAt) ?? [];
+  const read = data?.clients.filter((c) => c.feedReadAt && !c.feedError) ?? [];
   const noneRead = !!data && read.length === 0;
-  const allAlerts = data?.clients.flatMap((c) => c.alerts.map((a) => ({ ...a, client: c }))) ?? [];
-  const highAlerts = allAlerts.filter((a) => a.severity === 'alta').length;
   const oldestRead = read.map((c) => c.feedReadAt!).sort()[0] ?? null;
   const squadIds = (data?.clients.map((c) => c.officeClientId).filter(Boolean) ?? []) as string[];
   const squadAgenda = agenda.filter((i) => squadIds.includes(i.clientId));
   const toSchedule = squadAgenda.filter((i) => i.state === 'pronto').length;
-  const scheduled = squadAgenda.filter((i) => i.state === 'agendado').length;
   const monthLabel = new Date(`${mes}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const shiftMes = (n: number) => { const [y, m] = mes.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 15)); setMes(d.toISOString().slice(0, 7)); };
   const rows = useMemo(() => [...(data?.clients ?? [])].sort((a, b) => Number(!!b.feedReadAt) - Number(!!a.feedReadAt) || b.summary.emptyDays.length - a.summary.emptyDays.length), [data]);
@@ -246,33 +235,26 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   return (
     <div className="conf">
       <header className="conf-head">
-        <p className="conf-title muted small">Do ensaio ao feed: as etapas do mês de cada cliente, o que está pronto no Drive, o que falta agendar e o que já saiu no Instagram. "No ar" vem do feed real: a arte aparece ou não no perfil.</p>
-        <div className="conf-controls">
-          <div className="conf-ctl">
-            <span>Mês</span>
-            <div className="conf-month">
-              <button className="icon" onClick={() => shiftMes(-1)} aria-label="Mês anterior"><ChevronLeft size={15} /></button>
-              <b className="cap">{monthLabel}</b>
-              <button className="icon" onClick={() => shiftMes(1)} aria-label="Próximo mês"><ChevronRight size={15} /></button>
-              {mes !== today.slice(0, 7) && <button className="small" onClick={() => setMes(today.slice(0, 7))}>Mês atual</button>}
-            </div>
-          </div>
-          <label className="conf-ctl">
-            <span>Squad</span>
-            <select value={data?.squad.id ?? squad} onChange={(e) => setSquad(e.target.value)}>
-              {squads.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
-            </select>
-          </label>
-          <div className="conf-ctl">
-            <span>Meta: cobrir até</span>
-            <div className="conf-seg" role="group" aria-label="Meta">
-              <button className={metaKind === 'fim' ? 'on' : ''} onClick={() => setMetaKind('fim')}>{br(lastDay(mes))} <small>fim do mês</small></button>
-              <button className={metaKind === 'dia' ? 'on' : ''} onClick={() => setMetaKind('dia')}>
-                dia <input type="number" min={1} max={28} value={untilDay} onClick={(e) => e.stopPropagation()} onChange={(e) => { setUntilDay(e.target.value); setMetaKind('dia'); }} aria-label="Dia do mês seguinte" /> <small>do mês seguinte</small>
-              </button>
-              <label className={`conf-seg-date ${metaKind === 'outra' ? 'on' : ''}`}>outra <input type="date" value={to} min={from} onChange={(e) => { if (e.target.value) { setCustom(e.target.value); setMetaKind('outra'); } }} aria-label="Outra data" /></label>
-            </div>
-          </div>
+        <div className="conf-month">
+          <button className="icon" onClick={() => shiftMes(-1)} aria-label="Mês anterior"><ChevronLeft size={15} /></button>
+          <b className="cap">{monthLabel}</b>
+          <button className="icon" onClick={() => shiftMes(1)} aria-label="Próximo mês"><ChevronRight size={15} /></button>
+          {mes !== today.slice(0, 7) && <button className="small" onClick={() => setMes(today.slice(0, 7))}>Mês atual</button>}
+        </div>
+        {squads.length > 1 && <select value={data?.squad.id ?? squad} onChange={(e) => setSquad(e.target.value)} aria-label="Squad">
+          {squads.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+        </select>}
+        {data && <p className="conf-status">
+          {noneRead ? 'Instagram ainda não lido' : <>
+            {data.missing ? <b>Faltam {data.missing} post{data.missing === 1 ? '' : 's'}</b> : <b>Nenhum dia vazio pela frente</b>}
+            {read.length < data.clients.length && ` em ${read.length} de ${data.clients.length} clientes`} · lido {ago(oldestRead)}
+          </>}
+        </p>}
+        <div className="conf-head-actions">
+          {can && <button className="primary" disabled={!data || !!reading || !withHandle.length} title={data && !withHandle.length ? 'Nenhum cliente deste squad tem o @ do Instagram cadastrado' : 'Lê o perfil público de cada cliente e mostra o que já saiu'} onClick={() => readFeed(withHandle)}>
+            {reading ? <><RefreshCw size={14} className="spin" /> <span className="truncate">Lendo {reading}…</span></> : <><Instagram size={14} /> Ler o Instagram</>}
+          </button>}
+          <button className="icon" disabled={loading} onClick={load} title="Ler as pastas do Drive de novo" aria-label="Ler o Drive de novo"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
         </div>
       </header>
 
@@ -280,32 +262,11 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
       {!data && !err && <div className="conf-skeleton" aria-busy="true"><div /><div /><div /></div>}
 
       {data && <>
-        <section className="conf-answer">
-          <div>
-            {noneRead
-              ? <h2>Leia o Instagram para saber o que falta até {br(data.period.to)}</h2>
-              : <h2>{data.missing ? <>Faltam <b className="conf-num-bad">{data.missing} post{data.missing === 1 ? '' : 's'}</b> para cobrir até {br(data.period.to)}</> : <>Tudo coberto até {br(data.period.to)}</>}{read.length < data.clients.length && <span className="conf-partial"> nos {read.length} cliente{read.length === 1 ? '' : 's'} já lido{read.length === 1 ? '' : 's'}</span>}</h2>}
-            <p className="muted small">
-              {data.clients.length} clientes · hoje {br(data.today)} · {noneRead ? 'feed ainda não lido' : `feed lido ${ago(oldestRead)} em ${read.length} de ${data.clients.length}`}
-              {withHandle.length < data.clients.length && <> · {data.clients.length - withHandle.length} sem @ do Instagram</>}
-              {' · '}{toSchedule} para agendar · {scheduled} agendado{scheduled === 1 ? '' : 's'}
-            </p>
-          </div>
-          <div className="conf-answer-actions">
-            {can && <button className="primary" disabled={!!reading || !withHandle.length} onClick={() => readFeed(withHandle)}>
-              {reading ? <><RefreshCw size={14} className="spin" /> Lendo {reading}…</> : <><Instagram size={14} /> {noneRead ? 'Ler o Instagram' : 'Ler o Instagram de novo'}</>}
-            </button>}
-            <button onClick={copyCalendar} title="Copia, para o WhatsApp, os posts do mês de todos os clientes do squad: nome do arquivo e o dia que está no nome, em ordem"><ClipboardCopy size={14} /> Copiar calendário</button>
-            <button className="icon" disabled={loading} onClick={load} title="Ler as pastas do Drive de novo" aria-label="Ler o Drive de novo"><RefreshCw size={14} className={loading ? 'spin' : ''} /></button>
-          </div>
-        </section>
-
         <>
           <nav className="conf-tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'geral'} className={tab === 'geral' ? 'on' : ''} onClick={() => setTab('geral')}>Visão geral</button>
             <button role="tab" aria-selected={tab === 'calendario'} className={tab === 'calendario' ? 'on' : ''} onClick={() => setTab('calendario')}>Calendário</button>
             <button role="tab" aria-selected={tab === 'postar'} className={tab === 'postar' ? 'on' : ''} onClick={() => setTab('postar')}>Para postar <span className="conf-count">{toSchedule}</span></button>
-            <button role="tab" aria-selected={tab === 'alertas'} className={tab === 'alertas' ? 'on' : ''} onClick={() => setTab('alertas')}>Alertas <span className={`conf-count ${highAlerts ? 'bad' : ''}`}>{allAlerts.length}</span></button>
           </nav>
 
           {(undo || saving) && (
@@ -321,7 +282,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
             <ol>
               <li><b>Ler o Instagram.</b> O Chrome deste computador ({data.machine}) abre o perfil público de cada cliente, um por vez, e volta sozinho. Leva uns 15 s por cliente.</li>
               <li><b>Se o Instagram pedir login</b>, entre uma vez com a conta da agência na janela que abriu e clique de novo em "Ler o Instagram".</li>
-              <li><b>Pronto:</b> aqui aparecem os dias vazios de cada cliente, o estoque e os alertas.</li>
+              <li><b>Pronto:</b> aqui aparecem os dias vazios e o estoque de cada cliente.</li>
             </ol>
             {withHandle.length < data.clients.length && <p className="small">Sem @ cadastrado: {data.clients.filter((c) => !c.handle).map((c) => <button key={c.id} className="link" onClick={() => setDetail(c.id)}>{c.name}</button>)}. Clique para preencher.</p>}
           </section>
@@ -332,16 +293,15 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
                 <th>Cliente</th>
                 {MONTH_STEPS.filter((st) => st !== 'programado').map((st) => <th key={st}>{st === 'ensaio' ? 'Ensaio' : st === 'feito' ? 'Produção' : 'Aprovação'}</th>)}
                 <th>Cliente respondeu</th>
-                <th className="num">Para agendar</th><th className="num">Agendados</th><th className="num">No ar</th><th className="num">Dias vazios</th><th>Alertas</th>
+                <th className="num">Para agendar</th><th className="num">Agendados</th><th className="num">No ar</th><th className="num">Dias vazios</th>
               </tr></thead>
               <tbody>
                 {rows.map((c) => {
                   const s = c.summary;
-                  const ok = !!c.feedReadAt;
+                  const ok = !!c.feedReadAt && !c.feedError;
                   const mr = monthRowOf(c);
                   const ag = agendaOf(c);
                   const marked = ag.filter((i) => i.state === 'postado').length;
-                  const high = c.alerts.filter((a) => a.severity === 'alta').length;
                   return (
                     <tr key={c.id} onClick={() => setDetail(c.id)}>
                       <td><b>{c.name}</b> {c.handle ? <span className="muted small">@{c.handle}</span> : <span className="conf-tag">sem @</span>}</td>
@@ -353,7 +313,6 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
                       <td className="num">{ag.filter((i) => i.state === 'agendado').length || <span className="muted">0</span>}</td>
                       <td className="num">{ok ? <>{s.postedTotal} <span className="muted small">{fmtCount(s.postedInMonth)}</span></> : marked ? <span title="Marcados à mão; leia o feed para conferir">{marked} <span className="muted small">marcados</span></span> : <span className="muted">não lido</span>}</td>
                       <td className="num">{ok ? (s.emptyDays.length ? <b className="conf-num-bad">{s.emptyDays.length}</b> : <span className="conf-num-ok"><Check size={13} /> 0</span>) : <span className="muted">–</span>}</td>
-                      <td>{high > 0 && <span className="conf-tag bad"><AlertTriangle size={11} /> {high}</span>} <span className="muted small">{c.alerts.length || ''}</span></td>
                     </tr>
                   );
                 })}
@@ -428,17 +387,6 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
 
           {tab === 'postar' && <PostsPanel embedded month={mes} clientIds={squadIds} />}
 
-          {tab === 'alertas' && (
-            <div className="conf-alert-list">
-              {data.clients.filter((c) => c.alerts.length).map((c) => (
-                <section key={c.id}>
-                  <h5><button className="link" onClick={() => setDetail(c.id)}>{c.name}</button></h5>
-                  <ul className="conf-alerts">{c.alerts.map((a, i) => <li key={i} className={`sev-${a.severity}`}>{a.severity === 'alta' && <AlertTriangle size={12} />} {a.text}</li>)}</ul>
-                </section>
-              ))}
-              {!allAlerts.length && <p className="muted">Nenhum alerta.</p>}
-            </div>
-          )}
         </>
       </>}
 
@@ -588,11 +536,6 @@ function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrgan
             <button className="small" onClick={onOrganize}><ListOrdered size={13} /> Ordenar a pasta do mês (arrastar para os dias)</button>
             <button className="small" onClick={onOrder}><Wand2 size={13} /> Organizar nomes</button>
           </div>}
-        </>}
-
-        {c.alerts.length > 0 && <>
-          <h5>Alertas ({c.alerts.length})</h5>
-          <ul className="conf-alerts">{c.alerts.map((a, i) => <li key={i} className={`sev-${a.severity}`}>{a.text}{a.file && <> <PathLink p={a.file} /></>}</li>)}</ul>
         </>}
 
         <h5>Peças ({pieces.length})</h5>

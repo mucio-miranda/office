@@ -26,7 +26,7 @@ export function PostProgress({ demandId, posts: given }: { demandId?: string; po
 }
 
 export function CalendarPanel() {
-  const { events, demands, clients, office, open } = useStore();
+  const { events, tasks, clients, office, open } = useStore();
   const [only, setOnly] = useState('');
   // publicação agendada: abre a demanda (é lá que se reagenda e marca como publicado)
   const pick = (e: CalendarEvent) => (e.kind === 'publicacao' && e.demandId ? open('demandas', e.demandId) : setForm(e));
@@ -64,7 +64,7 @@ export function CalendarPanel() {
           {days.map((d) => {
             const key = ymd(d);
             const dayEvents = events.filter((e) => e.start.slice(0, 10) === key && (!only || e.clientId === only));
-            const dueHere = demands.filter((x) => x.dueDate === key && x.status !== 'entregue');
+            const dueHere = tasks.filter((x) => x.dueDate === key && x.status !== 'entregue' && !x.archivedAt);
             return (
               <div key={key} className={`cal-day ${d.getMonth() !== cursor.getMonth() ? 'out' : ''} ${key === today ? 'today' : ''}`}
                 onDoubleClick={() => setForm({ kind: 'reuniao', start: `${key}T10:00`, end: `${key}T11:00` })}>
@@ -74,12 +74,12 @@ export function CalendarPanel() {
                     {e.start.slice(11, 16)} {e.title}
                   </div>
                 ))}
-                {dueHere.map((x) => <div key={x.id} className="cal-due" title="Prazo de demanda">prazo · {x.title}</div>)}
+                {dueHere.map((x) => <div key={x.id} className="cal-due" title={`Prazo da task: ${x.title}`} onClick={() => open('demandas', x.id)}>prazo · {x.title}</div>)}
               </div>
             );
           })}
         </div>
-        <p className="muted small">Clique duas vezes num dia para criar um evento. Os posts dos clientes ficam na página Posts. Os prazos das demandas aparecem em amarelo.</p>
+        <p className="muted small">Clique duas vezes num dia para criar um evento. Os posts dos clientes ficam na página Posts. Os prazos das tasks aparecem em amarelo.</p>
       </div>
       <aside className="cal-side">
         <div className="section-label" style={{ padding: 0 }}>Próximos</div>

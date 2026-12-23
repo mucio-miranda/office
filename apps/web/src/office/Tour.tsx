@@ -62,20 +62,19 @@ function useSteps(): Step[] {
       title: 'Atalhos que valem ouro',
       body: (
         <ul className="tour-keys">
-          <li><kbd>Ctrl</kbd><kbd>K</kbd> busca tudo: salas, pessoas, demandas e clientes</li>
+          <li><kbd>Ctrl</kbd><kbd>K</kbd> busca tudo: salas, pessoas, tasks e clientes</li>
           <li>Segurar o botão direito (ou <kbd>Espaço</kbd>) e arrastar sobrevoa o escritório sem mexer o avatar</li>
-          <li><kbd>B</kbd> demandas · <kbd>C</kbd> calendário · <kbd>F</kbd> financeiro · <kbd>V</kbd> vídeo</li>
           <li><kbd>T</kbd> abre o chat · <kbd>O</kbd> volta para o escritório</li>
         </ul>
       ),
       focus: { x: player.x, z: player.z }, zoom: 38,
     },
     {
-      title: 'Como delegar a primeira demanda',
+      title: 'Como criar a primeira task',
       body: (
         <ol className="tour-keys">
-          <li>Crie a demanda no quadro (<kbd>B</kbd>) com cliente, prazo e o que precisa.</li>
-          <li>Clique no robô do cartão e escolha o funcionário de IA.</li>
+          <li>Em <b>Tasks</b>, crie a task com cliente, prazo e o que precisa.</li>
+          <li>Salve só para o time, ou inicie com a IA pelo play.</li>
           <li>Ele trabalha sozinho e para nos checkpoints. O aviso "precisa da sua aprovação" te leva até ele.</li>
         </ol>
       ),
@@ -151,7 +150,7 @@ export function Tour() {
         {last
           ? <>
               <button className="small" onClick={() => finish()}>Concluir</button>
-              <button className="primary small" onClick={() => finish(() => useStore.getState().open('demandas', 'nova'))}>Criar minha primeira demanda</button>
+              <button className="primary small" onClick={() => finish(() => useStore.getState().open('demandas', 'nova'))}>Criar minha primeira task</button>
             </>
           : <button className="primary small" onClick={() => useStore.setState({ tour: step + 1 })}>Próximo</button>}
       </div>

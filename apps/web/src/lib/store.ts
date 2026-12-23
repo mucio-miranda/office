@@ -1,7 +1,7 @@
 import { canSeeFinance, type ClaudeLimit, type ContentPost, type DirectMessage, type HelperRequest, type Worker } from '@office/shared';
 import { create } from 'zustand';
 import type {
-  AgentJob, AgentProfile, BgTask, CalendarEvent, Client, ClientMsg, CustomRoom, DecorItem, Demand, JobLive, JobMessage, LiveSession, Member, Office, Presence, RoomId, ServerMsg, ToolInfo, Transaction, User, Vec2, WallType,
+  AgentJob, AgentProfile, BgTask, CalendarEvent, Client, ClientMsg, CustomRoom, DecorItem, Demand, JobLive, JobMessage, LiveSession, Member, Office, Presence, RoomId, ServerMsg, Task, ToolInfo, Transaction, User, Vec2, WallType,
 } from '@office/shared';
 import { api, getToken, setToken } from './api';
 import { desktop } from './desktop';
@@ -41,6 +41,11 @@ interface State {
   members: Member[];
 
   demands: Demand[];
+  /** Página Tasks: o quadro manual da equipe. */
+  tasks: Task[];
+  /** Conversa pedida por outra tela (o chat de uma task): a página do cliente abre nela. */
+  chatOf: { clientId: string; workerId: string } | null;
+  openChat(clientId: string, workerId: string): void;
   events: CalendarEvent[];
   transactions: Transaction[];
   /** Calendário de conteúdo de todos os clientes. */
@@ -103,9 +108,9 @@ interface State {
   switchTab(id: string): void;
   closeTab(id: string): void;
   moveTab(id: string, to: number): void;
-  /** Janela de demanda nova aberta pelo mapa, com o funcionário ou o cliente já escolhidos. */
-  newDemand: { agentId?: string | null; clientId?: string | null } | null;
-  askDemand(v: { agentId?: string | null; clientId?: string | null } | null): void;
+  /** Janela de task nova aberta por cima de qualquer tela. */
+  newTask: Partial<Task> | null;
+  askTask(v: Partial<Task> | null): void;
   /** Destino de teletransporte pedido pela UI (atalhos, minimapa, paleta). */
   teleport: Vec2 | null;
   myRoom: RoomId | null;
@@ -123,7 +128,7 @@ interface State {
   logout(): void;
   enterOffice(id: string): Promise<void>;
   leaveOffice(): void;
-  reload(what: 'helpers' | 'workers' | 'posts' | 'demands' | 'events' | 'transactions' | 'clients' | 'agents' | 'jobs' | 'timelines' | 'members' | 'live' | 'layout' | 'rooms' | 'walls' | 'limite' | 'baseRooms'): Promise<void>;
+  reload(what: 'tasks' | 'helpers' | 'workers' | 'posts' | 'demands' | 'events' | 'transactions' | 'clients' | 'agents' | 'jobs' | 'timelines' | 'members' | 'live' | 'layout' | 'rooms' | 'walls' | 'limite' | 'baseRooms'): Promise<void>;
   loadTools(): Promise<void>;
   /** Liga ou desliga uma ferramenta de um funcionário. */
   toggleAgentTool(agentId: string, toolId: string, on: boolean): Promise<void>;
@@ -143,9 +148,9 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useStore = create<State>((set, get) => ({
   user: null, offices: [], office: null, members: [],
-  demands: [], events: [], transactions: [], posts: [], clients: [], agents: [], workers: [], helpers: [], jobs: [], messages: {}, timelines: [], tools: [], live: [], renders: {}, previews: {}, jobLive: {}, bgTasks: {}, layout: null, rooms: [], walls: {}, limite: {}, baseRooms: [], mapRev: 0, monthsRev: 0,
+  demands: [], tasks: [], chatOf: null, events: [], transactions: [], posts: [], clients: [], agents: [], workers: [], helpers: [], jobs: [], messages: {}, timelines: [], tools: [], live: [], renders: {}, previews: {}, jobLive: {}, bgTasks: {}, layout: null, rooms: [], walls: {}, limite: {}, baseRooms: [], mapRev: 0, monthsRev: 0,
   presences: {}, chat: [], emotes: {}, dms: {}, dmUnread: {},
-  panel: null, panelArg: null, tabs: [FIRST_TAB], activeTab: FIRST_TAB.id, tabRecent: [FIRST_TAB.id], newDemand: null, teleport: null, myRoom: 'recepcao', toast: null,
+  panel: null, panelArg: null, tabs: [FIRST_TAB], activeTab: FIRST_TAB.id, tabRecent: [FIRST_TAB.id], newTask: null, teleport: null, myRoom: 'recepcao', toast: null,
   drone: false, droneDragging: false, camDetached: false, tour: null,
 
   async boot() {
@@ -183,7 +188,7 @@ export const useStore = create<State>((set, get) => ({
     try { localStorage.setItem('office.last', id); } catch { /* ok */ }
     set({ office, offices: me.offices, members: info.members, presences: {}, chat: [], messages: {}, dms: {}, dmUnread: {}, ...savedTabs(office) });
     api<Record<string, number>>(`/api/offices/${office.id}/dm`).then((dmUnread) => set({ dmUnread })).catch(() => {});
-    await Promise.all((['demands', 'events', 'transactions', 'posts', 'clients', 'agents', 'workers', 'helpers', 'jobs', 'timelines', 'live', 'layout', 'rooms', 'walls', 'limite', 'baseRooms'] as const).map((w) => get().reload(w)));
+    await Promise.all((['demands', 'tasks', 'events', 'transactions', 'posts', 'clients', 'agents', 'workers', 'helpers', 'jobs', 'timelines', 'live', 'layout', 'rooms', 'walls', 'limite', 'baseRooms'] as const).map((w) => get().reload(w)));
     connect(id);
   },
 
@@ -283,8 +288,13 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({ messages: { ...s.messages, [jobId]: msgs } }));
   },
 
-  askDemand(v) {
-    set({ newDemand: v });
+  openChat(clientId, workerId) {
+    set({ chatOf: { clientId, workerId } });
+    get().open('clientes', clientId);
+  },
+
+  askTask(v) {
+    set({ newTask: v });
   },
 
   open(panel, arg = null, opts) {

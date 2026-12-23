@@ -292,7 +292,7 @@ export function grantDirs(officeId: string, clientId: string, by: string, text: 
  * cartão em aberto ou abre um pedido novo. Assim um pedido pequeno não vira um cartão a mais no quadro.
  */
 /** Demanda aberta pelo mapa ou pelo quadro: quem faz, o processo, o prazo e a prioridade vêm junto com o pedido. */
-export interface NewRequest { title?: string; dueDate?: string | null; priority?: Demand['priority']; process?: string | null; agentId?: string | null }
+export interface NewRequest { title?: string; dueDate?: string | null; priority?: Demand['priority']; process?: string | null; agentId?: string | null; kind?: DemandKind }
 
 export function clientMessage(officeId: string, clientId: string, raw: string, by: string, newRequest: boolean | NewRequest = false, interrupt = false, _noRefresh = false, workerId?: string | null): string | null {
   const client = getClient(clientId);
@@ -333,7 +333,7 @@ export function clientMessage(officeId: string, clientId: string, raw: string, b
   }
   const opts: NewRequest = typeof newRequest === 'object' ? newRequest : {};
   const proc = processById(opts.process);
-  const guessed = (proc?.kind ?? guessKind(raw)) as DemandKind;
+  const guessed = (proc?.kind ?? (opts.kind && opts.kind !== 'outro' ? opts.kind : guessKind(raw))) as DemandKind;
   const chosen = opts.agentId && one('SELECT id FROM agents WHERE id = ? AND office_id = ?', opts.agentId, officeId) ? `agent:${opts.agentId}` : null;
   // triagem híbrida: palavra-chave clara decide na hora; sem ela, a IA decide (Haiku) e, se falhar, vale o tipo do
   // último pedido deste cliente (quem está fazendo o site continua no site, em vez de tudo cair na copy)
@@ -353,7 +353,8 @@ export function clientMessage(officeId: string, clientId: string, raw: string, b
   // ambíguo: a triagem roda em segundo plano (~1 s) e o pedido começa logo depois, já com a função certa
   triageKind(raw).then((k) => {
     const fresh = getDemand(d.id);
-    if (!fresh || fresh.stage) return;
+    // pausada, concluída ou arquivada durante a triagem: não começa
+    if (!fresh || fresh.stage || fresh.status !== 'a_fazer') return;
     const final = k ?? kind;
     const ready = final === fresh.kind ? fresh : { ...fresh, kind: final, pipeline: defaultPipeline(final) };
     if (ready !== fresh) { update('demands', d.id, { kind: final, pipeline: ready.pipeline }); invalidate(officeId, 'demands'); }
@@ -753,7 +754,7 @@ export async function sendDemandToDrive(demandId: string, input: { folder: strin
   if (!d) return 'Demanda não encontrada.';
   if (d.stage !== 'agendado' || d.status !== 'entregue') return 'Só o trabalho aprovado vai para o Drive.';
   const office = getOffice(d.officeId);
-  if (!office.driveRoot) return 'Defina a pasta do Drive em Equipe > Pastas do escritório.';
+  if (!office.driveRoot) return 'Defina a pasta do Drive em Ajustes > Pastas do escritório.';
   const allowed = new Set(approvedFiles(d));
   const strange = input.items.find((it) => !allowed.has(it.file));
   if (strange) return `${path.basename(strange.file)} não é uma peça aprovada desta demanda.`;

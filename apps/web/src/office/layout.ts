@@ -340,10 +340,10 @@ export const distToFurniture = (f: Furniture, p: Vec2) => {
 export const FURNITURE: Furniture[] = [
   ...HUMAN_DESKS.map((d): Furniture => ({ kind: 'mesa', x: d.x, z: d.z, solid: true })),
   // recepção
-  { kind: 'balcao', x: 0, z: 1.8, w: 5, d: 1.1, solid: true, panel: 'equipe', label: 'Equipe e convites' },
+  { kind: 'balcao', x: 0, z: 1.8, w: 5, d: 1.1, solid: true, panel: 'equipe', label: 'Ajustes e convites' },
   { kind: 'quadro', x: -8.85, z: 1.5, rot: Math.PI / 2, panel: 'atividade', label: 'Mural de atividade' },
   // gerência
-  { kind: 'quadro', x: 0, z: -17.85, w: 6, panel: 'demandas', label: 'Quadro de demandas' },
+  { kind: 'quadro', x: 0, z: -17.85, w: 6, panel: 'demandas', label: 'Quadro de tasks' },
   { kind: 'calendario', x: -6.3, z: -17.85, panel: 'calendario', label: 'Calendário' },
   { kind: 'cofre', x: 6.9, z: -17, solid: true, panel: 'financeiro', label: 'Financeiro e métricas' },
   { kind: 'mesa', x: 3.75, z: -9.75, solid: true },
@@ -399,7 +399,7 @@ export const roleOf = (a: { slug: string }) => ROLE_PANEL[a.slug] ?? Object.entr
 
 /** Plaquinha dos móveis que abrem alguma coisa (o que é cada um, sem precisar chegar perto). */
 export const OBJECT_TAG: Partial<Record<NonNullable<PanelId> | 'cafe', string>> = {
-  demandas: '📋', calendario: '📅', financeiro: '💰', video: '🎬', moodboard: '🖼️', arquivo: '🗄️', equipe: '👥', atividade: '📰', cafe: '☕',
+  demandas: '📋', calendario: '📅', financeiro: '💰', video: '🎬', moodboard: '🖼️', arquivo: '🗄️', equipe: '⚙️', atividade: '📰', cafe: '☕',
 };
 
 /** Funcionário com mesa própria que foi mexida no Decorar: onde ele senta e para onde olha (peça `mesa-agente:<id>`). */

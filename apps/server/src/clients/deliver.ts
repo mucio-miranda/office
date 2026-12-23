@@ -113,7 +113,7 @@ async function copyAside(file: string, dir: string, base: string) {
  * Os arquivos de origem precisam estar na pasta do cliente (local ou no Drive).
  */
 export async function deliverPost(office: Office, client: Client, post: ContentPost, by: string, at = new Date().toISOString()): Promise<DeliverResult | string> {
-  if (!office.driveRoot) return 'Defina a pasta do Drive em Equipe > Pastas do escritório.';
+  if (!office.driveRoot) return 'Defina a pasta do Drive em Ajustes > Pastas do escritório.';
   const info = driveInfo(office.driveRoot);
   if (!info.ok) return `A pasta do Drive ${office.driveRoot} não está acessível. O Google Drive para computador está aberto?`;
   const files = finalsOf(post);

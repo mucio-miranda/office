@@ -54,7 +54,7 @@ export async function redoPlan() {
 
 async function removeCreated(id: string, rect: Rect) {
   const st = useStore.getState();
-  if (useDecor.getState().items.some((it) => !it.wall && inside(it, rect))) throw new Error('A sala já tem peças de decoração: tire as peças ou remova a sala pela aba Equipe.');
+  if (useDecor.getState().items.some((it) => !it.wall && inside(it, rect))) throw new Error('A sala já tem peças de decoração: tire as peças ou remova a sala em Ajustes.');
   await api(`/api/offices/${st.office!.id}/rooms/${id}`, { method: 'DELETE' });
   await st.reload('rooms');
   usePlan.setState({ sel: null });
@@ -151,7 +151,7 @@ async function createRoom(rect: Rect) {
   const room = await api<{ id: string; name: string }>(`/api/offices/${st.office!.id}/rooms`, { body: { name: `Sala nova ${n}`, emoji: '🚪', floor: '#e8e4dc', rect } });
   await st.reload('rooms');
   usePlan.setState({ sel: room.id });
-  st.notify(`${room.name} criada. Na aba Equipe, troque o nome e escolha de quem é a sala: ela ganha as bancadas dos funcionários dessa pessoa.`);
+  st.notify(`${room.name} criada. Em Ajustes, troque o nome e escolha de quem é a sala: ela ganha as bancadas dos funcionários dessa pessoa.`);
   return room.id;
 }
 

@@ -241,7 +241,7 @@ npx tsx packages/video-engine/src/cli.ts exportar timeline.json otio         # o
 | Transições estilo CapCut | `corte` `fade` `fadeblack` `flash` `blur` `zoom` `whip-esquerda` `whip-direita` `slide-cima` `slide-baixo` `circulo` `pixel` `radial` `dissolve` |
 | Clipes | in/out, velocidade 0,1×–8× (com áudio acompanhando), reverse, zoom suave, brilho, contraste, saturação e gama |
 | Legendas | `rezzu` (caixa alta com contorno), `classica`, `karaoke` (palavra acende) e `caixa` |
-| Legendas automáticas | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) com o modelo large-v3-turbo e o Silero VAD, **nesta máquina**: tempo por palavra, quebra em pausa e pontuação, direto na faixa de legendas (instale em **Equipe → Ferramentas criativas**) |
+| Legendas automáticas | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) com o modelo large-v3-turbo e o Silero VAD, **nesta máquina**: tempo por palavra, quebra em pausa e pontuação, direto na faixa de legendas (instale em **Ajustes → Ferramentas criativas**) |
 | Prévia rápida | o mesmo render em 540p com encoder ultrarrápido, para conferir cortes e legendas antes do final |
 | Exportar | [OpenTimelineIO](https://opentimeline.io) (Kdenlive, DaVinci), XML FCP7 (Premiere, DaVinci), MLT ([Shotcut](https://shotcut.org)) e SRT (CapCut): cortes, velocidade, transições como dissolve, trilhas e imagens |
 | Ilha ao vivo | apps do FilmCraft, EffectCraft e SoundCraft abertos pelos funcionários aparecem em **Na ilha agora**, no estúdio, e na TV da ilha de vídeo, no mapa |
@@ -305,7 +305,7 @@ Programas open source que os funcionários operam por MCP, sem interface ou **ao
 | [PdfCraft](https://github.com/storytold/pdfcraft) | Acrobat | documentos | Ler, anotar, juntar, dividir e preencher PDF | |
 | [OfficeCLI](https://github.com/iOfficeAI/OfficeCLI) | Word, Excel e PowerPoint | documentos | Cria e edita DOCX, XLSX e PPTX | |
 
-- Em **Equipe → Ferramentas criativas** o dono do escritório vê o que está instalado e clica em **Instalar**: o Office baixa o
+- Em **Ajustes → Ferramentas criativas** o dono do escritório vê o que está instalado e clica em **Instalar**: o Office baixa o
   release oficial do GitHub, **confere o SHA256 publicado** e guarda em `%LOCALAPPDATA%\Office\tools\<ferramenta>\<versão>`
   (outras plataformas: `~/.office/tools`, ou qualquer pasta no `PATH`; `OFFICE_TOOLS_DIR` muda o lugar).
 - Cada tarefa sobe só os servidores do funcionário (`--mcp-config`), com leitura nas pastas do escritório e gravação **só
@@ -370,7 +370,7 @@ Drive para as entregas.
 **As skills são de cada escritório**, não do Office: ao criar o escritório você escolhe de onde elas vêm (a pasta
 `.claude/skills` que já existe, outra pasta para importar ou nenhuma) e, se quiser, o endereço de um repositório git
 **seu** para guardar uma cópia. O histórico local fica sempre ligado, para toda mudança poder ser desfeita. Tudo isso
-também se ajusta depois, em **Equipe > Skills do escritório**.
+também se ajusta depois, em **Ajustes > Skills do escritório**.
 
 **Esqueceu o nome ou a senha?** No computador que roda o Office, a tela de entrada lista as contas que existem; clique na
 sua e use **Esqueci a senha**, que ali troca sem código.
@@ -393,7 +393,7 @@ Para desenvolver: `npm run dev` (UI com hot reload em `:5173`).
 | `M` | ir para a sua mesa (sem mesa, leva até uma livre) |
 | `E` | interagir com o que está perto |
 | `1`–`7` | teletransportar para uma sala |
-| `K` `B` `C` `F` `V` `G` `H` | clientes · demandas · calendário · financeiro · vídeo · equipe · atividade |
+| `K` `B` `C` `F` `V` `G` `H` | clientes · tasks · calendário · financeiro · vídeo · equipe · atividade |
 | `Ctrl+K` | busca rápida |
 | `T` / `Enter` | conversar |
 | `[` `]` | girar a câmera |
@@ -444,7 +444,7 @@ recomendamos o [NetBird](https://netbird.io), uma VPN open source com plano grat
 
 1. Crie uma conta no NetBird e instale o programa no computador do escritório.
 2. Convide cada colega para a mesma rede; cada um instala o NetBird no próprio computador.
-3. Em **Equipe**, o Office mostra o endereço `http://100.x.x.x:4747`. O colega abre esse endereço no navegador e entra com
+3. Em **Ajustes**, o Office mostra o endereço `http://100.x.x.x:4747`. O colega abre esse endereço no navegador e entra com
    o código de convite. O tráfego vai criptografado pela VPN.
 
 Se o endereço não abrir, confira se o Firewall do Windows libera o Office na rede da VPN.
@@ -462,14 +462,14 @@ Google na frente, e o Office continua no computador do escritório (nenhuma port
 4. Crie `acesso-externo.json` na pasta de dados do Office (menu **Abrir pasta de dados**):
    `{ "hosts": ["office.suaagencia.com"], "exigirAccess": true }`. Vale em segundos, sem reiniciar.
 
-O endereço aparece em **Equipe**, e cada pessoa ainda entra com o convite e a própria senha do Office.
+O endereço aparece em **Ajustes**, e cada pessoa ainda entra com o convite e a própria senha do Office.
 
 </details>
 
 <details>
 <summary><b>Backup e restauração</b></summary>
 
-O Office copia o banco uma vez por dia enquanto está aberto e guarda os 14 últimos em `dados\backups`. Em **Equipe > Backup
+O Office copia o banco uma vez por dia enquanto está aberto e guarda os 14 últimos em `dados\backups`. Em **Ajustes > Backup
 do banco** você vê o último, faz um na hora e pode escolher uma pasta para a segunda cópia, com um arquivo por dia da semana.
 O backup cobre demandas, clientes, financeiro e contas, não os arquivos dos clientes. Ele traz dados financeiros: escolha uma
 pasta só sua, não uma compartilhada.

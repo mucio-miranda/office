@@ -459,7 +459,7 @@ export function DriveBox({ d }: { d: Demand }) {
   if (!draft.ok) {
     return (
       <div className="approval">
-        <span>{draft.root ? `Não encontrei a pasta do Drive (${draft.root}). O Google Drive para computador está aberto?` : 'Defina a pasta do Drive em Equipe > Pastas do escritório.'}</span>
+        <span>{draft.root ? `Não encontrei a pasta do Drive (${draft.root}). O Google Drive para computador está aberto?` : 'Defina a pasta do Drive em Ajustes > Pastas do escritório.'}</span>
         <button type="button" className="ghost small" onClick={() => setDraft(null)}>Fechar</button>
       </div>
     );

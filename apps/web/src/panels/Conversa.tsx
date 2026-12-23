@@ -459,7 +459,7 @@ function ModelPicker({ c }: { c: Client }) {
           ))}
           <button type="button" role="option" aria-selected={own === null} className={own === null ? 'on' : ''} onClick={() => pick(null)}>
             <span className="model-name"><b>Padrão do escritório</b>{own === null && <Check size={14} />}</span>
-            <small>{inherited ? `Hoje: ${MODEL_CHOICES.find((m) => m.id === inherited)?.label}. ` : 'Hoje: o padrão do Claude Code. '}Muda na aba Equipe.</small>
+            <small>{inherited ? `Hoje: ${MODEL_CHOICES.find((m) => m.id === inherited)?.label}. ` : 'Hoje: o padrão do Claude Code. '}Muda em Ajustes.</small>
           </button>
           <p className="muted small model-note">Trocar no meio da conversa faz a primeira mensagem seguinte reprocessar o histórico (gasta um pouco mais uma vez).</p>
         </div>

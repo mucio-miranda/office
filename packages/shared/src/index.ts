@@ -432,6 +432,36 @@ export interface Demand {
   publish: Publish | null;
 }
 
+/**
+ * Cartão da página Tasks: só existe o que uma pessoa criou, e quem move é a equipe (a única mudança sozinha é ir para Em
+ * produção quando a IA começa). `Demand` continua sendo o registro interno de cada pedido feito a um funcionário.
+ */
+export interface Task {
+  id: ID;
+  officeId: ID;
+  clientId: ID | null;
+  title: string;
+  description: string;
+  kind: DemandKind;
+  process: string | null;
+  status: DemandStatus;
+  priority: Priority;
+  /** user:<id> ou null */
+  assignee: string | null;
+  dueDate: string | null;
+  position: number;
+  /** Pausada: fica no Backlog com o selo até alguém continuar ou mover. */
+  pausedAt: string | null;
+  archivedAt: string | null;
+  /** A conversa (sessão do cliente) que o play abriu. */
+  workerId: ID | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Situação do último trabalho da IA na conversa da task (calculada pelo servidor). */
+  aiStatus?: JobStatus | null;
+}
+
 /** Formatos do calendário de conteúdo. */
 export const POST_FORMATS = ['estatico', 'carrossel', 'reels', 'capa-reels', 'story'] as const;
 export type PostFormat = (typeof POST_FORMATS)[number];
@@ -848,7 +878,7 @@ export type ServerMsg =
   | { t: 'dm'; message: DirectMessage }
   | { t: 'emote'; from: ID; emoji: string }
   /** Algo mudou no banco; a UI recarrega a coleção. */
-  | { t: 'invalidate'; what: 'helpers' | 'workers' | 'months' | 'posts' | 'demands' | 'events' | 'transactions' | 'clients' | 'agents' | 'jobs' | 'timelines' | 'members' | 'live' | 'layout' | 'rooms' | 'walls' | 'limite' | 'baseRooms' }
+  | { t: 'invalidate'; what: 'tasks' | 'helpers' | 'workers' | 'months' | 'posts' | 'demands' | 'events' | 'transactions' | 'clients' | 'agents' | 'jobs' | 'timelines' | 'members' | 'live' | 'layout' | 'rooms' | 'walls' | 'limite' | 'baseRooms' }
   /** Aviso para todo mundo do escritório (ex.: peça esperando aprovação). */
   | { t: 'notice'; text: string; demandId?: ID; agentId?: ID }
   | { t: 'job'; job: AgentJob }

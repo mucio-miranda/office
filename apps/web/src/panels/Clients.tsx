@@ -1,6 +1,6 @@
 import { CodexChat } from './CodexChat';
 import { ClientDrive } from './ClientDrive';
-import { canSeeFinance, canWork } from '@office/shared';
+import { DEMAND_COLUMN_LABEL, canSeeFinance, canWork } from '@office/shared';
 import { useEffect, useState } from 'react';
 import { Archive as ArchiveIcon, Bot, ChevronRight, FolderInput, FolderOpen, FolderPlus, History, PanelLeftClose, Pencil, PanelLeftOpen, Plus, Settings2, Sparkles, Terminal, Users, X } from 'lucide-react';
 import { BRIEFING_FIELDS, type Briefing, type Client, type ClientSession, type Worker } from '@office/shared';
@@ -8,7 +8,6 @@ import { usePage } from '../lib/page';
 import { useStore } from '../lib/store';
 import { api, brl, parseMoney } from '../lib/api';
 import { PathField } from '../lib/PathPicker';
-import { StageTrack } from './Demands';
 import { Conversa, when } from './Conversa';
 import { desktop } from '../lib/desktop';
 import { usePersisted } from '../lib/persisted';
@@ -142,7 +141,7 @@ type Tab = 'conversa' | 'sessoes' | 'briefing' | 'demandas' | 'arquivos';
  * que é do cliente. A conversa fica com a altura toda; as sessões têm aba própria.
  */
 function ClientDetail({ c, squad }: { c: Client; squad: Squad | null }) {
-  const { office, demands, agents, jobs, open, notify, workers } = useStore();
+  const { office, demands, tasks, chatOf, agents, jobs, open, notify, workers } = useStore();
   const base = `/api/offices/${office!.id}/clients/${c.id}`;
   // a equipe deste cliente: o titular (a conversa contínua), ajudantes e quem já trabalhou aqui
   const team = workers.filter((w) => w.clientId === c.id);
@@ -165,6 +164,12 @@ function ClientDetail({ c, squad }: { c: Client; squad: Squad | null }) {
   const session = openSessions.find((w) => w.id === sel) ?? openSessions.find(w => w.provider !== 'codex') ?? openSessions[0] ?? null;
   // ao entrar no cliente, abre a que precisa de você (ou a última que andou)
   useEffect(() => { setSel(openSessions.find(w => w.provider !== 'codex')?.id ?? openSessions[0]?.id ?? null); setView(null); }, [c.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // o chat de uma task: abre a conversa dela
+  useEffect(() => {
+    if (chatOf?.clientId !== c.id) return;
+    setSel(chatOf.workerId); setView(null); setSelectedCodex(null); setTab('conversa');
+    useStore.setState({ chatOf: null });
+  }, [chatOf, c.id]);
   const [creating, setCreating] = useState(false);
   const [codex, setCodex] = useState<{ enabled: boolean; sessions: { id: string; title: string }[] }>({ enabled: false, sessions: [] });
   const [provider, setProvider] = useState('claude');
@@ -233,7 +238,9 @@ function ClientDetail({ c, squad }: { c: Client; squad: Squad | null }) {
   };
   const running = mine.some((d) => d.pipeline?.[0] === 'briefing' && d.status !== 'entregue');
   const hasBriefing = !!c.briefing?.feitoEm || BRIEFING_FIELDS.some((x) => c.briefing?.[x.key]);
-  const openDemands = mine.filter((d) => d.status !== 'entregue');
+  const openTasks = tasks.filter((t) => t.clientId === c.id && !t.archivedAt && t.status !== 'entregue');
+  // o que o gerente sugeriu depois do briefing e ninguém começou: vira task só se alguém quiser
+  const ideas = mine.filter((d) => d.status === 'backlog' && !d.stage && !tasks.some((t) => t.clientId === c.id && t.title === d.title));
   const openFolder = () => {
     // a pasta no Drive é a de verdade; o `folder` antigo pode estar relativo à raiz do escritório (CLIENTES\NOME),
     // e o app só abre caminho completo
@@ -255,7 +262,7 @@ function ClientDetail({ c, squad }: { c: Client; squad: Squad | null }) {
     { id: 'conversa', label: 'Conversa' },
     { id: 'sessoes', label: 'Histórico' },
     { id: 'briefing', label: 'Briefing', alert: !hasBriefing },
-    { id: 'demandas', label: 'Demandas', count: openDemands.length },
+    { id: 'demandas', label: 'Tasks', count: openTasks.length },
     { id: 'arquivos', label: 'Arquivos' },
   ];
 
@@ -418,14 +425,23 @@ function ClientDetail({ c, squad }: { c: Client; squad: Squad | null }) {
       {tab === 'briefing' && <BriefingCard c={c} onInterview={interview} interviewing={running} save={(b) => patch({ briefing: b })} />}
       {tab === 'demandas' && (
         <div className="card">
-          <div className="card-head"><h4>Demandas</h4><button className="ghost small" onClick={() => open('demandas', 'nova')}><Plus size={13} /> Nova</button></div>
-          {mine.length === 0 && <p className="muted small">Nenhuma demanda. Depois do briefing, {rafa?.name ?? 'o gerente'} sugere as primeiras.</p>}
-          {mine.map((d) => (
+          <div className="card-head"><h4>Tasks</h4><button className="ghost small" onClick={() => useStore.getState().askTask({ clientId: c.id })}><Plus size={13} /> Nova</button></div>
+          {openTasks.length === 0 && <p className="muted small">Nenhuma task aberta deste cliente.</p>}
+          {openTasks.map((d) => (
             <button key={d.id} className="client-demand" onClick={() => open('demandas', d.id)}>
               <span className="truncate">{d.title}</span>
-              <StageTrack d={d} compact />
+              <span className="muted small">{DEMAND_COLUMN_LABEL[d.status]}</span>
             </button>
           ))}
+          {ideas.length > 0 && <>
+            <h5 className="muted">Sugestões do briefing</h5>
+            {ideas.map((d) => (
+              <button key={d.id} className="client-demand" title="Criar uma task com esta sugestão" onClick={() => useStore.getState().askTask({ clientId: c.id, title: d.title, description: d.description, kind: d.kind, status: 'backlog' })}>
+                <span className="truncate">{d.title}</span>
+                <span className="muted small row gap"><Plus size={12} /> Criar task</span>
+              </button>
+            ))}
+          </>}
         </div>
       )}
       {tab === 'arquivos' && <ClientDrive c={c} />}

@@ -284,7 +284,7 @@ function PlanToolButton() {
             <button className="ghost small" disabled={!canUndoPlan || busy} onClick={undoPlan} title="Desfazer a última mudança da planta (Ctrl Z)"><Undo2 size={14} /> Desfazer</button>
             <button className="ghost small" disabled={!canRedoPlan || busy} onClick={redoPlan} title="Refazer (Ctrl Y)"><Redo2 size={14} /> Refazer</button>
           </div>
-          <p className="muted small" style={{ margin: 0 }}>Nome, ícone e remover das salas novas ficam na aba Equipe.</p>
+          <p className="muted small" style={{ margin: 0 }}>Nome, ícone e remover das salas novas ficam em Ajustes.</p>
           {baseCustomized && (
             <button className="ghost small" disabled={busy} onClick={() => { if (confirm('Voltar as salas originais para a planta de sempre? A decoração que foi junto com elas fica onde está.')) resetBasePlan().catch((e) => useStore.getState().notify((e as Error).message)); }}>
               Planta original

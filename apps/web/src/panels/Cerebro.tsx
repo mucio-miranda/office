@@ -9,7 +9,7 @@ import { desktop } from '../lib/desktop';
 import { usePersisted } from '../lib/persisted';
 import { renderMarkdown } from '../lib/markdown';
 import { BrowseDialog } from '../lib/PathPicker';
-import { NewDemand } from './NewDemand';
+import { TaskForm } from './Tasks';
 import { CerebroGraph, type GraphNode } from './CerebroGraph';
 
 /**
@@ -205,8 +205,8 @@ export function Cerebro() {
       )}
       {browse && <BrowseDialog title="Pasta do cérebro (a do cofre do Obsidian)" scope="system" onPick={connect} onClose={() => setBrowse(false)} />}
       {use && current && (
-        <NewDemand initialText={demandText(use, current)} onClose={() => setUse(null)}
-          onDone={() => { decide([use.id], { status: 'em-uso' }); setUse(null); }} />
+        <TaskForm t={{ title: use.title, description: demandText(use, current) }} onClose={() => setUse(null)}
+          onSaved={() => { decide([use.id], { status: 'em-uso' }); setUse(null); }} />
       )}
     </div>
   );
@@ -462,7 +462,7 @@ function Card({ ctx, n }: { ctx: Ctx; n: Note }) {
         </div>
       </button>
       {n.fm.destino && n.fm.destino !== 'descartar' && s !== 'descartada' && (
-        <button className="cb-use" onClick={() => ctx.onUse(n)} title="Abrir uma demanda com esta nota"><Sparkles size={13} /> Usar</button>
+        <button className="cb-use" onClick={() => ctx.onUse(n)} title="Criar uma task com esta nota"><Sparkles size={13} /> Usar</button>
       )}
     </article>
   );
@@ -557,7 +557,7 @@ function NoteDrawer({ ctx, id, onClose }: { ctx: Ctx; id: string; onClose: () =>
               {n.tags.map((t) => <span key={t} className="cb-badge">#{t}</span>)}
             </div>
             <div className="cb-actions">
-              {n.fm.destino && n.fm.destino !== 'descartar' && <button className="primary small" onClick={() => ctx.onUse(n)}><Sparkles size={13} /> Usar em uma demanda</button>}
+              {n.fm.destino && n.fm.destino !== 'descartar' && <button className="primary small" onClick={() => ctx.onUse(n)}><Sparkles size={13} /> Usar em uma task</button>}
               {'status' in n.fm && s !== 'aprovada' && <button className="ghost small" onClick={() => ctx.decide([n.id], { status: 'aprovada' })}><Check size={13} /> Aprovar</button>}
               {'status' in n.fm && s !== 'adiada' && <button className="ghost small" onClick={() => ctx.decide([n.id], { status: 'adiada' })}><Clock size={13} /> Adiar</button>}
               {'status' in n.fm && s !== 'descartada' && <button className="ghost small" onClick={() => ctx.decide([n.id], { status: 'descartada' })}><X size={13} /> Descartar</button>}

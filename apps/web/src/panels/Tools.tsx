@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { api, liveFrameUrl } from '../lib/api';
 
 
-/** Página Equipe: as ferramentas criativas desta máquina, quem usa cada uma e o botão de instalar. */
+/** Página Ajustes: as ferramentas criativas desta máquina, quem usa cada uma e o botão de instalar. */
 export function ToolsCard() {
   const { tools, agents, office, loadTools, notify } = useStore();
   const [busy, setBusy] = useState<string | null>(null);

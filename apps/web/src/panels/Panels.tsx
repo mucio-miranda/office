@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useStore, type PanelId, type Tab } from '../lib/store';
 import { PageCtx } from '../lib/page';
-import { Demands } from './Demands';
+import { Tasks } from './Tasks';
 import { Mesa } from './Mesa';
 import { Moodboard } from './Moodboard';
 import { Clients } from './Clients';
@@ -20,7 +20,7 @@ export const PAGE_TITLE = {
   mesa: 'Mesa de trabalho',
   moodboard: 'Moodboards',
   clientes: 'Clientes',
-  demandas: 'Demandas',
+  demandas: 'Tasks',
   calendario: 'Calendário',
   posts: 'Conteúdo do mês',
   pessoa: 'Conversa',
@@ -29,7 +29,7 @@ export const PAGE_TITLE = {
   financeiro: 'Financeiro',
   video: 'Estúdio de vídeo',
   agente: 'Funcionário',
-  equipe: 'Equipe',
+  equipe: 'Ajustes',
   atividade: 'Atividade',
   arquivo: 'Arquivo dos clientes',
   cerebro: 'Cérebro',
@@ -51,7 +51,7 @@ function Page({ panel }: { panel: PanelId }) {
     case 'mesa': return <Mesa />;
     case 'moodboard': return <Moodboard />;
     case 'clientes': return <Clients />;
-    case 'demandas': return <Demands />;
+    case 'demandas': return <Tasks />;
     case 'calendario': return <CalendarPanel />;
     case 'posts': return <ConferenciaPanel initialTab="postar" />;
     case 'pessoa': return <PersonChat />;

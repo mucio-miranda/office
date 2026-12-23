@@ -44,7 +44,7 @@ export function Finance() {
 
   return (
     <div>
-      <div className="row gap" style={{ marginBottom: 20 }}>
+      <div className="row gap finance-bar" style={{ marginBottom: 20 }}>
         <div className="tabs-line" style={{ flex: 1 }}>
           {(['resumo', 'clientes', 'lancamentos'] as const).map((t) => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{{ resumo: 'Resumo', clientes: 'Clientes', lancamentos: 'Lançamentos' }[t]}</button>
@@ -63,7 +63,7 @@ export function Finance() {
             <Kpi label="A receber" value={brl(m.receivablePending)} />
             <Kpi label="Limite semanal do Claude" value={pctOf(limite?.sevenDay)} hint={limite?.sevenDayResets ? `renova ${resetText(limite.sevenDayResets)}` : 'aparece depois da primeira tarefa'} tone={(limite?.sevenDay ?? 0) >= 0.8 ? 'bad' : undefined} />
             <Kpi label="Entregues no mês" value={String(m.deliveredThisMonth)} />
-            <Kpi label="Demandas atrasadas" value={String(m.overdue)} tone={m.overdue ? 'bad' : 'good'} />
+            <Kpi label="Tasks atrasadas" value={String(m.overdue)} tone={m.overdue ? 'bad' : 'good'} />
           </div>
           <div className="grid2">
             <div className="card chart-card">
@@ -72,7 +72,7 @@ export function Finance() {
             </div>
             <div className="card chart-card">
               <h4>Horas por cliente</h4>
-              {m.hoursByClient.length === 0 && <p className="muted small">Use o play nos cartões de demanda para contar horas.</p>}
+              {m.hoursByClient.length === 0 && <p className="muted small">Nenhuma hora registrada.</p>}
               {m.hoursByClient.map((h) => {
                 const max = Math.max(...m.hoursByClient.map((x) => x.hours), 1);
                 return (

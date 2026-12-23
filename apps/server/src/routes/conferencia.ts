@@ -12,7 +12,7 @@ import { assignPiece, postedDirIn, postedName, retargetPosts, squadName } from '
 import { redate } from '../clients/order.ts';
 import { moveHashes } from '../feed/hash.ts';
 import { squadKey } from '../clients/squads.ts';
-import { AUTO_MOVE_DISTANCE, type ClientReport, calendarText, squadReport } from '../feed/core.ts';
+import { AUTO_MOVE_DISTANCE, type ClientReport, squadReport } from '../feed/core.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
 import { readSquads, scanClient, squadsFile, type SquadClient, type SquadInfo } from '../feed/scan.ts';
@@ -91,7 +91,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
       ...rep, clients,
       squad: { id: squad.id, nome: squad.nome, socialMedia: squad.socialMedia, design: squad.design },
       squads: squads.map((s) => ({ id: s.id, nome: s.nome })),
-      calendario: calendarText(squad.nome, clients, period.from.slice(0, 7)), machine: machineName(), ms: Date.now() - started,
+      machine: machineName(), ms: Date.now() - started,
     };
   });
 

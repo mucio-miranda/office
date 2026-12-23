@@ -81,7 +81,7 @@ export async function finishDriveLogin(code: string, state: string) {
 async function token() {
   if (access && Date.now() < access.until) return access.token;
   const s = load();
-  if (!s.refreshToken) throw new Error('O Office não está ligado à API do Drive. O dono conecta em Equipe > Google Drive.');
+  if (!s.refreshToken) throw new Error('O Office não está ligado à API do Drive. O dono conecta em Ajustes > Google Drive.');
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: s.clientId!, client_secret: s.clientSecret!, refresh_token: s.refreshToken, grant_type: 'refresh_token' }),
@@ -89,7 +89,7 @@ async function token() {
   const j = await r.json() as { access_token?: string; expires_in?: number; error?: string };
   if (!r.ok || !j.access_token) {
     if (j.error === 'invalid_grant') disconnectDriveApi();
-    throw new Error(j.error === 'invalid_grant' ? 'A autorização do Google expirou ou foi revogada. O dono conecta de novo em Equipe > Google Drive.' : 'O Google recusou a autorização.');
+    throw new Error(j.error === 'invalid_grant' ? 'A autorização do Google expirou ou foi revogada. O dono conecta de novo em Ajustes > Google Drive.' : 'O Google recusou a autorização.');
   }
   access = { token: j.access_token, until: Date.now() + (j.expires_in ?? 3000) * 1000 - 60_000 };
   return access.token;

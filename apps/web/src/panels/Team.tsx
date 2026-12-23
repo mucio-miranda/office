@@ -6,6 +6,7 @@ import { AvatarEditor } from './AvatarEditor';
 import { DESKS, findDeskSpot } from '../office/layout';
 import { WALL_LABEL, applyWall, wallsOfRoom } from '../office/decor/walls';
 import { useStore } from '../lib/store';
+import { THEMES, useTheme } from '../lib/theme';
 import { api } from '../lib/api';
 import { PathField, PathList } from '../lib/PathPicker';
 import { desktop } from '../lib/desktop';
@@ -19,6 +20,23 @@ import { furnishPersonalRoom } from '../office/personalRoom';
 function deskLabel(desk: string | null) {
   const d = HUMAN_DESKS.find((h) => h.id === desk);
   return d ? `mesa: ${ROOMS.find((r) => r.id === d.room)?.label}` : 'sem mesa';
+}
+
+/** Tema: cada pessoa escolhe o seu, neste aparelho. */
+function ThemeCard() {
+  const { theme, set } = useTheme();
+  return (
+    <section className="card stack">
+      <h3>Aparência</h3>
+      <div className="theme-grid" role="radiogroup" aria-label="Tema">
+        {THEMES.map((t) => (
+          <button key={t.id} role="radio" aria-checked={theme === t.id} className={theme === t.id ? 'on' : ''} onClick={() => set(t.id)}>
+            <span className={`theme-swatch ${t.id}`} /><span className="col"><b>{t.label}</b><small className="muted">{t.hint}</small></span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export function Team() {
@@ -42,7 +60,8 @@ export function Team() {
   const dirty = root !== office!.rootPath || JSON.stringify(extra) !== JSON.stringify(office!.extraDirs) || drive !== (office!.driveRoot ?? '') || backup !== (office!.backupDir ?? '');
 
   return (
-    <div className="stack" style={{ maxWidth: 760 }}>
+    <div className="stack ajustes">
+      <ThemeCard />
       <section className="card stack">
         <div>
           <h3>{isOwner ? 'Convide a equipe' : 'Endereços do escritório'}</h3>
@@ -55,7 +74,7 @@ export function Team() {
         </div>
         {isOwner && (
           <>
-            <div className="row gap">
+            <div className="row gap wrap">
               <div className="invite-code">{office!.inviteCode}</div>
               <button className="icon" title="Copiar" onClick={() => { navigator.clipboard?.writeText(office!.inviteCode); notify('Código copiado'); }}><Copy size={15} /></button>
               <button className="small" title="O código antigo para de funcionar; quem já entrou continua" onClick={act(async () => {

@@ -233,6 +233,14 @@ const MIGRATIONS: string[] = [
      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE, month TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
      posts TEXT NOT NULL DEFAULT '[]', answers TEXT NOT NULL DEFAULT '[]', sent_at TEXT, sent_by TEXT, answered_at TEXT,
      UNIQUE (office_id, client_id, month));`,
+  // página Tasks: o quadro manual da equipe. `demands` segue sendo o registro interno dos pedidos feitos à IA
+  `CREATE TABLE tasks (
+     id TEXT PRIMARY KEY, office_id TEXT NOT NULL REFERENCES offices(id) ON DELETE CASCADE,
+     client_id TEXT REFERENCES clients(id) ON DELETE SET NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL DEFAULT 'outro', process TEXT, status TEXT NOT NULL DEFAULT 'a_fazer', priority TEXT NOT NULL DEFAULT 'media',
+     assignee TEXT, due_date TEXT, position REAL NOT NULL DEFAULT 0, paused_at TEXT, archived_at TEXT,
+     worker_id TEXT, sent_text TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+   CREATE INDEX tasks_office ON tasks(office_id, archived_at, status);`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');
