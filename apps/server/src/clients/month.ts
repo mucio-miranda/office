@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { CheckState, Client, ClientMonth, ContentPost, MonthAuto, MonthCheck, MonthPiece, MonthStep, Office, PostFormat, RenamePlan } from '@office/shared';
+import type { CheckState, Client, ClientMonth, ContentPost, MonthAuto, MonthCheck, MonthPiece, MonthRow, MonthStep, Office, PostFormat, RenamePlan } from '@office/shared';
 import { CHECK_STATES, MONTH_STEPS } from '@office/shared';
 import { all, db, insert, now, one, update } from '../db.ts';
 import { clientDir } from './folder.ts';
@@ -442,6 +442,14 @@ export function autoOf(office: Office, client: Client, month: string): MonthAuto
     postados: at('postado'),
     pecas, fotosEnsaio, pasta,
   };
+}
+
+/** O que o cliente respondeu na apresentação do mês. Resposta a uma versão antiga da peça não conta. */
+export function clientReply(officeId: string, clientId: string, month: string): MonthRow['cliente'] {
+  const row = one<{ posts: { id: string }[]; answers: { id: string; r: 'ok' | 'fix'; old?: boolean }[] }>('SELECT posts, answers FROM presentations WHERE office_id = ? AND client_id = ? AND month = ? AND sent_at IS NOT NULL', officeId, clientId, month);
+  if (!row) return null;
+  const valid = row.answers.filter((a) => !a.old && row.posts.some((p) => p.id === a.id));
+  return { enviados: row.posts.length, aprovados: valid.filter((a) => a.r === 'ok').length, ajustes: valid.filter((a) => a.r === 'fix').length };
 }
 
 export const isMonth = (m: unknown): m is string => typeof m === 'string' && MONTH.test(m);

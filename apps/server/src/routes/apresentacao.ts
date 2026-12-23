@@ -69,7 +69,7 @@ export function checkAnswers() {
       const c = one<Client>('SELECT * FROM clients WHERE id = ?', row.clientId), fix = m.answers.filter((a) => a.r === 'fix').length;
       broadcast(row.officeId, { t: 'notice', text: `${c?.name ?? 'Cliente'} respondeu o conteúdo do mês: ${m.answers.length - fix} aprovado(s)${fix ? `, ${fix} com ajuste` : ''}.` });
       logActivity(row.officeId, 'sistema', 'recebeu a resposta do cliente', `${c?.name ?? ''} ${row.month}`);
-      invalidate(row.officeId, 'posts');
+      invalidate(row.officeId, 'posts'); invalidate(row.officeId, 'months');
     }
     return true;
   })().finally(() => { checking = null; });
@@ -232,6 +232,7 @@ export function registerApresentacao(r: FastifyInstance) {
       const answers = (old?.answers ?? []).filter((a) => sent.some((p) => p.id === a.id && old!.posts.some((q) => q.id === p.id && q.version === p.version)));
       if (old) update('presentations', old.id, { posts: sent, answers, sentAt: at, sentBy: by } as never);
       else insert('presentations', { id: randomBytes(8).toString('hex'), officeId: c.officeId, clientId: c.client.id, month: c.mes, slug, posts: sent, answers: [], sentAt: at, sentBy: by, answeredAt: null } as never);
+      invalidate(c.officeId, 'months');
       logActivity(c.officeId, by, old ? 'atualizou a apresentação do cliente' : 'publicou a apresentação do cliente', `${c.client.name} ${c.mes}: ${sent.length} posts`);
     });
     publishing = run.catch(() => {});

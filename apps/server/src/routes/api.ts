@@ -44,7 +44,7 @@ import { runGit } from '../agents/gitLocal.ts';
 import { disconnectDriveApi, driveApiStatus, driveCopyStatus, driveLoginUrl, finishDriveLogin, getDriveCopy, makeShortcut, redirectUri, setDriveApiClient, startDriveCopy, waitDriveCopy } from '../clients/googleDrive.ts';
 import { addClientRef, addNicheRef, fetchImage, removeClientRef, removeNicheRef, setNicheFont } from '../clients/references.ts';
 import { clientDir, ensureStructure, folderName, indexClient, insideDir } from '../clients/folder.ts';
-import { autoOf, isMonth, monthOf, piecesOf, saveCheck, undoRenames } from '../clients/month.ts';
+import { autoOf, clientReply, isMonth, monthOf, piecesOf, saveCheck, undoRenames } from '../clients/month.ts';
 import { changeDates, followSave, joinCarousel, movePieces, organizeNames } from '../clients/reorder.ts';
 import { thumbOf } from '../clients/thumb.ts';
 import { RAW, rawPreview } from '../clients/raw.ts';
@@ -1304,7 +1304,7 @@ export async function api(app: FastifyInstance) {
       const clients = all<Client>("SELECT * FROM clients WHERE office_id = ? AND status = 'ativo' ORDER BY name", c.officeId);
       return {
         squads: squads.map(({ match: _m, ...s }) => s),
-        rows: clients.map((client) => ({ client, squad: squadOfClient(squads, client), month: monthOf(c.officeId, client.id, c.mes), auto: autoOf(c.office, client, c.mes) })),
+        rows: clients.map((client) => ({ client, squad: squadOfClient(squads, client), month: monthOf(c.officeId, client.id, c.mes), auto: autoOf(c.office, client, c.mes), cliente: clientReply(c.officeId, client.id, c.mes) })),
       };
     });
     r.put('/api/offices/:officeId/clients/:id/mes/:mes', async (req, reply) => {

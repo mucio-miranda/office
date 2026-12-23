@@ -64,6 +64,8 @@ after(async () => { await app.close(); net.close(); db.close(); rmSync(dataDir, 
 
 test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa quando muda', async () => {
   let s = (await call('GET', `${B}/estado`)).json;
+  const reply = async () => (await call('GET', `${O}/mes/2027-01`)).json.rows[0].cliente;
+  assert.equal(await reply(), null);
   assert.equal(s.posts.length, 2);
   assert.ok(s.posts.every((p: any) => !p.approved));
   assert.equal((await call('POST', `${B}/enviar`, {})).status, 409);
@@ -96,6 +98,7 @@ test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa 
   subs = [{ created_at: '2027-01-01T10:00:00Z', data: { pagina: slug, respostas: JSON.stringify([{ id, v, r: 'fix', t: 'Trocar a foto' }, { id: 'inventado', r: 'ok' }]) } }, { created_at: '2027-01-01T11:00:00Z', data: { pagina: 'outra', respostas: '[]' } }];
   s = (await call('GET', `${B}/estado`)).json;
   assert.deepEqual(s.sent.answers.map((a: any) => [a.id, a.r, a.t, a.old]), [[id, 'fix', 'Trocar a foto', undefined]]);
+  assert.deepEqual(await reply(), { enviados: 1, aprovados: 0, ajustes: 1 }); // Visão geral
 
   // corrigiu a arte: o link continua igual até atualizar; depois, só sobe o que mudou e a resposta antiga sai
   writeFileSync(path.join(month, '2027-01-04 Carrossel – Tema bom – 02.png'), 'arte 02 corrigida');
@@ -106,6 +109,7 @@ test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa 
   assert.equal(s.sent.url.split('/').at(-2), slug);
   assert.equal(s.sent.changed, false);
   assert.equal(s.sent.answers.length, 0);
+  assert.deepEqual(await reply(), { enviados: 1, aprovados: 0, ajustes: 0 });
   assert.ok(uploads - before <= 3);
   assert.equal(deploys, 2);
 

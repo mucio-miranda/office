@@ -55,6 +55,13 @@ const ago = (iso: string | null) => {
 
 let chosenMonth: string | null = null;
 
+/** Resposta do cliente à apresentação do mês, em poucas palavras. */
+function replyText(r: NonNullable<MonthRow['cliente']>) {
+  const wait = r.enviados - r.aprovados - r.ajustes;
+  if (wait === r.enviados) return 'aguardando';
+  return [r.aprovados && `${r.aprovados} aprovado${r.aprovados > 1 ? 's' : ''}`, r.ajustes && `${r.ajustes} com ajuste`, wait && `${wait} sem resposta`].filter(Boolean).join(', ');
+}
+
 export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const { office, notify, open, monthsRev } = useStore();
   const postsVersion = useStore((s) => s.posts.map((p) => p.updatedAt).sort().at(-1));
@@ -324,6 +331,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <thead><tr>
                 <th>Cliente</th>
                 {MONTH_STEPS.filter((st) => st !== 'programado').map((st) => <th key={st}>{st === 'ensaio' ? 'Ensaio' : st === 'feito' ? 'Produção' : 'Aprovação'}</th>)}
+                <th>Cliente respondeu</th>
                 <th className="num">Para agendar</th><th className="num">Agendados</th><th className="num">No ar</th><th className="num">Dias vazios</th><th>Alertas</th>
               </tr></thead>
               <tbody>
@@ -340,6 +348,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
                       {MONTH_STEPS.filter((st) => st !== 'programado').map((st) => (
                         <td key={st}>{mr ? <StepPill r={mr} step={st} mes={mes} can={can} notify={notify} /> : <span className="muted small" title="Cliente sem cadastro no Office">–</span>}</td>
                       ))}
+                      <td>{mr?.cliente ? <button className="link small" title="Abre a apresentação com as respostas" onClick={(e) => { e.stopPropagation(); setShow(c); }}>{replyText(mr.cliente)}</button> : <span className="muted" title="Apresentação deste mês ainda não enviada">–</span>}</td>
                       <td className="num">{ag.filter((i) => i.state === 'pronto').length || <span className="muted">0</span>}</td>
                       <td className="num">{ag.filter((i) => i.state === 'agendado').length || <span className="muted">0</span>}</td>
                       <td className="num">{ok ? <>{s.postedTotal} <span className="muted small">{fmtCount(s.postedInMonth)}</span></> : marked ? <span title="Marcados à mão; leia o feed para conferir">{marked} <span className="muted small">marcados</span></span> : <span className="muted">não lido</span>}</td>

@@ -536,6 +536,8 @@ export interface MonthRow {
   squad: string | null;
   month: ClientMonth;
   auto: MonthAuto;
+  /** Apresentação enviada por link ao cliente e o que ele respondeu; null se ainda não foi enviada. */
+  cliente: { enviados: number; aprovados: number; ajustes: number } | null;
 }
 
 /** Uma peça da pasta do mês: as lâminas de um carrossel viram uma peça só. */
