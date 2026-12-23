@@ -14,7 +14,7 @@ const POST = {
     date: { type: 'string', description: 'AAAA-MM-DD' },
     format: { type: 'string', enum: ['estatico', 'carrossel', 'reels', 'capa-reels', 'story'] },
     theme: { type: 'string', description: 'tema ou título do post' },
-    caption: { type: 'string', description: 'legenda' },
+    caption: { type: 'string', description: 'legenda final, já aprovada pela pessoa (o cliente lê este texto na apresentação do mês)' },
     notes: { type: 'string', description: 'referência escolhida, foto, observações' },
     number: { type: 'number', description: 'ordem de postagem no lote (01, 02…)' },
     status: { type: 'string', enum: ['planejado', 'referencia', 'composicao', 'tunning', 'conferencia', 'aprovado', 'drive', 'postado', 'cancelado'] },

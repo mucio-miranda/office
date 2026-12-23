@@ -224,7 +224,9 @@ button{font:700 16px var(--b);color:var(--dark);cursor:pointer;touch-action:mani
 .st{display:grid;grid-template-columns:1fr 1fr;gap:24px 12px}.st img,.st video{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:12px;background:var(--soft);display:block}.st .btns{grid-template-columns:1fr;gap:8px}.st .meta{margin:0 0 6px;font-weight:600}
 .send{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--accent);padding:12px 20px calc(12px + env(safe-area-inset-bottom))}.send>div{max-width:520px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between}
 .send p{margin:0;font-size:15px;line-height:1.3}.send button{flex:none;min-height:50px;padding:0 20px;border-radius:12px;border:0;background:var(--dark);color:#fff}
-:focus-visible{outline:3px solid var(--dark);outline-offset:2px}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media(min-width:600px){.grid,.one{margin:0}}
+${o.draft ? '' : `/* o plano grátis da Netlify põe um selo de 197x64 no canto inferior direito: o botão sobe e o selo fica com espaço próprio */
+@media(max-width:920px){body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}.send>div{flex-direction:column-reverse;align-items:stretch;gap:8px}.send button{width:100%}.send p{min-height:44px;margin-right:185px;display:flex;align-items:center}}
+`}:focus-visible{outline:3px solid var(--dark);outline-offset:2px}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media(min-width:600px){.grid,.one{margin:0}}
 @media(min-width:760px){.car .bar{margin-bottom:12px}.car .track{cursor:grab;scroll-snap-type:x proximity}.car .track.drag{cursor:grabbing;scroll-snap-type:none;user-select:none}.nav{display:flex}.car.open .track{grid-template-columns:repeat(3,minmax(0,400px));gap:12px;padding-right:40px;cursor:auto}}
 </style></head><body>
 ${o.draft ? '<div class="team">Rascunho da equipe. O cliente só recebe os posts aprovados.</div>' : ''}

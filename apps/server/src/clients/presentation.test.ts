@@ -28,6 +28,7 @@ test('apresentação: o cliente só recebe o aprovado; o rascunho mostra tudo co
   assert.ok(html.includes('Leishmaniose') && !html.includes('Consulta em casa') && !html.includes('Só a equipe vê'));
   assert.ok(html.includes('&lt;b&gt;Olá&lt;/b&gt;') && !html.includes('<b>Olá'));
   const draft = renderPresentation({ ...o, draft: true });
+  assert.ok(html.includes('margin-right:185px') && !draft.includes('margin-right:185px')); // espaço do selo da Netlify
   assert.ok(draft.includes('Consulta em casa') && draft.includes('falta a aprovação interna'));
 });
 
