@@ -485,6 +485,8 @@ export interface ContentPost {
   deliveries: PostDelivery[];
   /** Quando a social media agendou (AAAA-MM-DDTHH:MM). */
   scheduledAt?: string | null;
+  /** Aprovado pela equipe na janela da apresentação do mês. */
+  approvedAt?: string | null;
   updatedAt: string;
   updatedBy: string | null;
 }

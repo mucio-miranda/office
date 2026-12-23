@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, Plus, RefreshCw, RotateCcw, Wand2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ClipboardCopy, Clock, ExternalLink, FolderOpen, Instagram, ListOrdered, ListTodo, Plus, RefreshCw, RotateCcw, Wand2, X, CalendarArrowUp } from 'lucide-react';
 import { MONTH_STEPS, MONTH_STEP_LABEL, canWork, type MonthRow } from '@office/shared';
 import { MonthOrganizer, StepPill, carouselTheme, renamedText, type MoveResult } from './MonthPanel';
 import { OrderNamesDialog } from './OrderNames';
 import { PostsPanel } from './PostsPanel';
+import { PresentationDialog } from './PresentationDialog';
 import { useStore } from '../lib/store';
 import { api, mediaUrl } from '../lib/api';
 import { usePersisted } from '../lib/persisted';
@@ -21,7 +22,7 @@ type Letter = 'E' | 'C' | 'R';
 interface FeedPost { code: string; url: string; format: string; date: string; approx: boolean; pinned: boolean; alt: string }
 interface Piece { key: string; month: string; kind: 'raiz' | 'postado' | 'agendado'; number: number | null; format: string | null; theme: string; files: string[]; probe: string[]; missing: number[]; slides: number }
 interface Crossed { piece: Piece; state: 'publicado' | 'estoque' | 'nao-conferido' | 'fora-do-alcance'; feed: FeedPost | null; distance: number | null; suggested: string | null }
-interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; planned?: boolean }
+interface Cell { state: 'publicado' | 'sugerido' | 'na-pasta'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; planned?: boolean }
 interface Alert { kind: string; text: string; file?: string | null; severity: 'alta' | 'media' | 'baixa' }
 interface ClientRep {
   id: string; pasta: string; name: string; handle: string | null; officeClientId: string | null; dir: string | null; monthDirs: Record<string, string | null>;
@@ -52,13 +53,17 @@ const ago = (iso: string | null) => {
   return min < 1 ? 'agora' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dias`;
 };
 
+let chosenMonth: string | null = null;
+
 export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const { office, notify, open, monthsRev } = useStore();
   const postsVersion = useStore((s) => s.posts.map((p) => p.updatedAt).sort().at(-1));
   const can = !!office && canWork(office.role);
   const today = todayStr();
   const [squad, setSquad] = usePersisted<string>('office.conf.squad', '');
-  const [mes, setMes] = useState(today.slice(0, 7));
+  // o mês escolhido vale enquanto a página do Office estiver aberta (sair e voltar não volta para o mês de hoje)
+  const [mes, setMesState] = useState(() => chosenMonth ?? today.slice(0, 7));
+  const setMes = (m: string) => { chosenMonth = m; setMesState(m); setData(null); setUndo(null); setView(null); };
   const from = `${mes}-01`;
   const [untilDay, setUntilDay] = usePersisted<string>('office.conf.dia', '10');
   const [metaKind, setMetaKind] = usePersisted<string>('office.conf.meta', 'fim');
@@ -69,6 +74,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [agenda, setAgenda] = useState<AgendaItem[]>([]);
   const [organize, setOrganize] = useState<string | null>(null);
   const [data, setData] = useState<Report | null>(null);
+  const [squads, setSquads] = useState<Report['squads']>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [reading, setReading] = useState<string | null>(null);
@@ -81,16 +87,20 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
   const [undo, setUndo] = useState<{ id: string; text: string } | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [ordering, setOrdering] = useState<ClientRep | null>(null);
+  const [show, setShow] = useState<ClientRep | null>(null);
   const [savedTab, setTab] = usePersisted<string>('office.conf.aba', 'geral');
   const tab = savedTab === 'clientes' ? 'geral' : savedTab;
   useEffect(() => { if (initialTab) setTab(initialTab); }, [initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const asked = useRef(0);
   const load = async () => {
     if (!office) return null;
+    // trocar de mês depressa: a resposta do mês anterior chega depois e não pode ficar na tela
+    const turn = ++asked.current;
     setLoading(true); setErr(null);
     let r: Report | null = null;
-    try { r = await api<Report>(`/api/offices/${office.id}/conferencia?squad=${encodeURIComponent(squad)}&de=${from}&ate=${to}`); setData(r); }
-    catch (e) { setErr((e as Error).message); }
+    try { r = await api<Report>(`/api/offices/${office.id}/conferencia?squad=${encodeURIComponent(squad)}&de=${from}&ate=${to}`); if (turn !== asked.current) return null; setData(r); setSquads(r.squads); }
+    catch (e) { if (turn !== asked.current) return null; setErr((e as Error).message); }
     setLoading(false);
     return r;
   };
@@ -237,12 +247,13 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <button className="icon" onClick={() => shiftMes(-1)} aria-label="Mês anterior"><ChevronLeft size={15} /></button>
               <b className="cap">{monthLabel}</b>
               <button className="icon" onClick={() => shiftMes(1)} aria-label="Próximo mês"><ChevronRight size={15} /></button>
+              {mes !== today.slice(0, 7) && <button className="small" onClick={() => setMes(today.slice(0, 7))}>Mês atual</button>}
             </div>
           </div>
           <label className="conf-ctl">
             <span>Squad</span>
             <select value={data?.squad.id ?? squad} onChange={(e) => setSquad(e.target.value)}>
-              {(data?.squads ?? []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+              {squads.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
             </select>
           </label>
           <div className="conf-ctl">
@@ -348,6 +359,7 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
               <span><i className="sw st-publicado" /> Já saiu no Instagram</span>
               <span><i className="sw st-agendado" /> Agendado (com hora)</span>
               <span><i className="sw st-sugerido" /> Pronto no Drive, encaixado aqui como sugestão (*)</span>
+              <span><i className="sw st-na-pasta" /> Na pasta com este dia; o feed lido não confirma que saiu</span>
               <span><i className="sw st-vazio" /> Dia útil vazio: falta post</span>
               <span><i className="sw st-perdido" /> Passou sem post</span>
               <span className="muted">Clique num post para ver. Arraste um laranja para outro dia; se lá houver outro laranja, os dois trocam. Com * = sugestão automática; sem * = data escolhida. A ordem e o dia no nome do arquivo acompanham; o botão Organizar nomes acerta a pasta inteira.</span>
@@ -355,7 +367,8 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
             <div className="conf-grid-wrap">
               <table className="conf-grid" style={{ minWidth: 116 + data.clients.length * 152 }}>
                 <thead><tr><th className="conf-day">Dia</th>{data.clients.map((c) => <th key={c.id} onClick={() => setDetail(c.id)} title="Abrir o cliente">{c.name}{!c.feedReadAt && <span className="conf-tag">não lido</span>}
-                  {can && c.officeClientId && c.monthDirs[mes] && <button className="small conf-order" onClick={(e) => { e.stopPropagation(); setOrdering(c); }} title="Renomeia os arquivos da pasta do mês na ordem deste calendário (mostra a prévia antes)"><Wand2 size={12} /> Organizar nomes</button>}</th>)}</tr></thead>
+                  {can && c.officeClientId && c.monthDirs[mes] && <button className="small conf-order" onClick={(e) => { e.stopPropagation(); setOrdering(c); }} title="Renomeia os arquivos da pasta do mês na ordem deste calendário (mostra a prévia antes)"><Wand2 size={12} /> Organizar nomes</button>}
+                  {c.officeClientId && c.monthDirs[mes] && <button className="small conf-order" onClick={(e) => { e.stopPropagation(); setShow(c); }} title="Abre o rascunho do que o cliente vai receber, montado agora com os arquivos da pasta do mês"><ExternalLink size={12} /> Apresentação</button>}</th>)}</tr></thead>
                 <tbody>
                   {days.map((d) => (
                     <tr key={d.date} className={`${d.weekend ? 'conf-weekend' : ''} ${d.date === data.today ? 'conf-today' : ''}`}>
@@ -425,9 +438,12 @@ export function ConferenciaPanel({ initialTab }: { initialTab?: string } = {}) {
         onClose={() => setDetail(null)} onRead={() => readFeed([current])} onSimulate={(b) => simulate(current, b)} onPautas={() => pautas(current)}
         onSaved={load} notify={notify} />}
 
-      {view && office && <PostView officeId={office.id} view={view} canAdd={can && !!view.c.officeClientId} onAdd={(main, extra) => addToCarousel(view, main, extra)} onUndo={undo ? undoLast : null} onClose={() => setView(null)} />}
+      {view && office && <PostView officeId={office.id} view={view} canAdd={can && !!view.c.officeClientId} onAdd={(main, extra) => addToCarousel(view, main, extra)} onUndo={undo ? undoLast : null} onClose={() => setView(null)}
+        onNextMonth={can ? (main) => { setView(null); simulate(view.c, { tipo: 'proximo-mes', files: main.files, mes }); } : null} />}
       {ordering?.officeClientId && office && <OrderNamesDialog officeId={office.id} clientId={ordering.officeClientId} clientName={ordering.name} mes={mes} until={to} onClose={() => setOrdering(null)}
         onDone={(id, text) => { setOrdering(null); setUndo(id ? { id, text } : null); notify(text); load(); }} />}
+
+      {show?.officeClientId && <PresentationDialog clientId={show.officeClientId} name={show.name} mes={mes} monthLabel={monthLabel} onClose={() => { setShow(null); load(); }} />}
 
       {plan && (
         <div className="conf-modal" onClick={() => setPlan(null)}>
@@ -451,7 +467,7 @@ const VIDEO = /\.(mp4|mov|webm|m4v)$/i;
 const folderOf = (f: string) => f.replace(/[\\/][^\\/]+$/, '').toLowerCase();
 const onlyImages = (p: Piece) => p.files.every((f) => !VIDEO.test(f));
 /** Visualização do post: as lâminas e o vídeo do Drive, ou a miniatura do feed com o link do Instagram. O cartão "+" à direita junta outra peça do mês. */
-function PostView({ officeId, view, canAdd, onAdd, onUndo, onClose }: { officeId: string; view: { c: ClientRep; it: Cell; day: string }; canAdd: boolean; onAdd: (main: Piece, extra: Piece) => Promise<void>; onUndo: (() => void) | null; onClose: () => void }) {
+function PostView({ officeId, view, canAdd, onAdd, onUndo, onClose, onNextMonth }: { officeId: string; view: { c: ClientRep; it: Cell; day: string }; canAdd: boolean; onAdd: (main: Piece, extra: Piece) => Promise<void>; onUndo: (() => void) | null; onClose: () => void; onNextMonth: ((main: Piece) => void) | null }) {
   const { c, it, day } = view;
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
@@ -460,10 +476,12 @@ function PostView({ officeId, view, canAdd, onAdd, onUndo, onClose }: { officeId
   const files = piece ? [...piece.piece.files].sort((a, b) => Number(VIDEO.test(b)) - Number(VIDEO.test(a)) || a.localeCompare(b, 'pt-BR', { numeric: true })) : [];
   const main = piece?.piece ?? null;
   const addable = canAdd && !!main && piece!.state !== 'publicado' && main.kind === 'raiz' && onlyImages(main);
+  // ainda não saiu e está na raiz do mês: pode ir para o mês seguinte (prévia antes de mover)
+  const postpone = !!onNextMonth && !!main && piece!.state !== 'publicado' && main.kind === 'raiz';
   const options = addable ? c.pieces.filter((p) => p.piece.key !== main!.key && p.state !== 'publicado' && p.piece.kind === 'raiz' && onlyImages(p.piece) && folderOf(p.piece.files[0]) === folderOf(main!.files[0]))
     .sort((a, b) => (a.suggested ?? '9').localeCompare(b.suggested ?? '9') || (a.piece.number ?? 999) - (b.piece.number ?? 999)) : [];
   const add = async (extra: Piece) => { if (!main || adding) return; setAdding(extra.key); await onAdd(main, extra); setAdding(null); setPicking(false); };
-  const stateText = it.state === 'publicado' ? `Saiu no Instagram em ${br(it.feed?.date ?? day)}${it.approx ? ' (data aproximada)' : ''}` : it.planned ? `Pronto no Drive, data escolhida: ${br(day)}` : `Pronto no Drive, sugerido para ${br(day)}`;
+  const stateText = it.state === 'publicado' ? `Saiu no Instagram em ${br(it.feed?.date ?? day)}${it.approx ? ' (data aproximada)' : ''}` : it.state === 'na-pasta' ? `Na pasta do mês com o dia ${br(day)}; o feed lido não confirma que saiu` : it.planned ? `Pronto no Drive, data escolhida: ${br(day)}` : `Pronto no Drive, sugerido para ${br(day)}`;
   return (
     <div className="conf-modal conf-view-back" onClick={onClose}>
       <div className="conf-view" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={it.theme}>
@@ -474,6 +492,7 @@ function PostView({ officeId, view, canAdd, onAdd, onUndo, onClose }: { officeId
           </div>
           <div className="row" style={{ gap: 6 }}>
             {onUndo && <button className="small" onClick={onUndo}><RotateCcw size={13} /> Desfazer</button>}
+            {postpone && <button className="small" onClick={() => onNextMonth!(main!)} title="Leva a peça para a pasta do mês seguinte, no 1º dia útil livre de lá. Mostra a prévia antes de mover."><CalendarArrowUp size={13} /> Próximo mês</button>}
             {it.feed && <button className="small" onClick={() => window.open(it.feed!.url, '_blank', 'noopener')}><Instagram size={13} /> Abrir no Instagram</button>}
             {piece && desktop && <button className="small" onClick={() => desktop!.showInFolder(piece.piece.files[0])}><FolderOpen size={13} /> Mostrar na pasta</button>}
             <button className="icon" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
@@ -532,7 +551,6 @@ function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrgan
   };
   const order: Crossed['state'][] = ['estoque', 'nao-conferido', 'fora-do-alcance', 'publicado'];
   const pieces = useMemo(() => [...c.pieces].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (a.piece.number ?? 999) - (b.piece.number ?? 999)), [c.pieces]);
-  const month = today.slice(0, 7);
   return (
     <div className="conf-drawer-back" onClick={onClose}>
       <aside className="conf-drawer" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Detalhe de ${c.name}`}>
@@ -546,7 +564,7 @@ function ClientDetail({ c, officeId, can, reading, today, mes, monthRow, onOrgan
           {can && c.handle && <button className="small" disabled={!!reading} onClick={onRead}><RefreshCw size={13} /> {reading === c.name ? 'Lendo…' : 'Ler feed de novo'}</button>}
           <span className="muted small">feed lido {ago(c.feedReadAt)}</span>
           <div className="grow" />
-          {can && <button className="small" disabled={!c.feedReadAt} title={c.feedReadAt ? '' : 'Leia o feed antes'} onClick={() => onSimulate({ tipo: 'virada', mes: month })}><ArrowRightLeft size={13} /> Virada do mês</button>}
+          {can && <button className="small" disabled={!c.feedReadAt || mes > today.slice(0, 7)} title={mes > today.slice(0, 7) ? 'Este mês ainda não começou' : c.feedReadAt ? '' : 'Leia o feed antes'} onClick={() => onSimulate({ tipo: 'virada', mes })}><ArrowRightLeft size={13} /> Virada do mês</button>}
           {can && c.summary.emptyDays.length > 0 && <button className="small" onClick={onPautas}><ListTodo size={13} /> Gerar pautas para os vazios</button>}
         </div>
         {c.feedError && <div className="conf-error"><AlertTriangle size={14} /> {c.feedError}</div>}

@@ -57,6 +57,9 @@ test('acha a pasta do cliente pelo nome, mesmo agrupada por nicho', () => {
   assert.equal(clientDriveFolder(root, { name: 'Cliente Novo', driveFolder: null }), 'CLIENTES/CLIENTE NOVO');
   mkdirSync(path.join(root, 'OUTRA'), { recursive: true });
   assert.equal(clientDriveFolder(root, { name: 'Pizzaria do João', driveFolder: 'OUTRA' }), 'OUTRA');
+  // a pasta do cadastro já no Drive vale mesmo com outro nome; fora do Drive, não
+  assert.equal(clientDriveFolder(root, { name: 'Outro Nome', driveFolder: null, folder: path.join(root, 'CLIENTES', 'COMIDA', 'PIZZARIA DO JOÃO') }), 'CLIENTES/COMIDA/PIZZARIA DO JOÃO');
+  assert.equal(clientDriveFolder(root, { name: 'Outro Nome', driveFolder: null, folder: path.dirname(root) }), 'CLIENTES/OUTRO NOME');
 });
 
 test('a subpasta segue a pasta local e, fora do padrão, o tipo do arquivo', () => {

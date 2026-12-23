@@ -1,3 +1,4 @@
+import { checkAnswers } from './routes/apresentacao.ts';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
@@ -58,6 +59,8 @@ recoverJobs();
 setInterval(() => { dailyTick().catch(() => {}); }, 300_000).unref();
 // lembrete de "hora de publicar" das publicações agendadas
 setInterval(publishReminders, 60_000).unref();
+// respostas dos clientes nas apresentações do mês
+setInterval(() => { checkAnswers().catch(() => {}); }, 300_000).unref();
 purgeSessions();
 setInterval(purgeSessions, 3_600_000).unref();
 scheduleBackups();

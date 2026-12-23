@@ -226,6 +226,13 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE office_rooms ADD COLUMN owner_id TEXT;`,
   // v0.15.102: desfazer a troca de nomes devolve também o que mudou nos posts (data, número, carrossel juntado)
   `ALTER TABLE folder_renames ADD COLUMN posts TEXT NOT NULL DEFAULT '[]';`,
+  // apresentação do mês enviada ao cliente por link: o que foi no envio, e a resposta de cada post
+  `ALTER TABLE content_posts ADD COLUMN approved_at TEXT;
+   CREATE TABLE presentations (
+     id TEXT PRIMARY KEY, office_id TEXT NOT NULL REFERENCES offices(id) ON DELETE CASCADE,
+     client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE, month TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+     posts TEXT NOT NULL DEFAULT '[]', answers TEXT NOT NULL DEFAULT '[]', sent_at TEXT, sent_by TEXT, answered_at TEXT,
+     UNIQUE (office_id, client_id, month));`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS _migrations (n INTEGER PRIMARY KEY)');
@@ -268,7 +275,7 @@ const camel = (s: string) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Colunas guardadas como JSON e booleanos guardados como 0/1. */
-const JSON_COLS = new Set(['extra_dirs', 'theme', 'skills', 'tools', 'allowed_tools', 'mcp', 'live', 'json', 'briefing', 'pipeline', 'stage_log', 'publish', 'look', 'seat', 'walls', 'session_dirs', 'files', 'learning_ids', 'edits', 'finals', 'deliveries', 'checks', 'post_days', 'renames', 'posts']);
+const JSON_COLS = new Set(['extra_dirs', 'theme', 'skills', 'tools', 'allowed_tools', 'mcp', 'live', 'json', 'briefing', 'pipeline', 'stage_log', 'publish', 'look', 'seat', 'walls', 'session_dirs', 'files', 'learning_ids', 'edits', 'finals', 'deliveries', 'checks', 'post_days', 'renames', 'posts', 'answers']);
 const BOOL_COLS = new Set(['paid', 'auto', 'must_change_pin']);
 
 export function fromRow<T>(row: Row | undefined): T | undefined {

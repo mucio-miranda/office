@@ -63,3 +63,12 @@ export const workdays = (from: string, to: string) => calendarDays(from, to).fil
 
 /** Quantos dias úteis passaram depois de `from` até `to` (o próprio `from` não conta). */
 export const workdaysSince = (from: string, to: string) => (from >= to ? 0 : workdays(addDays(from, 1), to).length);
+
+/**
+ * 1º dia útil livre do mês `ym` (AAAA-MM): segunda a sexta, sem feriado (1º de janeiro não é dia de post) e fora de `taken`.
+ * Mês todo ocupado: `null` (a peça fica sem dia, como estoque).
+ */
+export const firstFreeWorkday = (ym: string, taken: Iterable<string>) => {
+  const busy = new Set(taken);
+  return calendarDays(`${ym}-01`, lastDayOfMonth(ym)).find((d) => d.workday && !d.holiday && !busy.has(d.date))?.date ?? null;
+};

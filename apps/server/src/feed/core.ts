@@ -328,7 +328,8 @@ export interface ClientInput {
   frames?: Record<string, Record<string, number>>;
 }
 
-export interface Cell { state: 'publicado' | 'sugerido'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; /** Data escolhida à mão no calendário (não é só sugestão). */ planned?: boolean }
+/** `na-pasta`: tem o dia no nome do arquivo (ou no calendário), já passou e o feed lido não confirma que saiu. */
+export interface Cell { state: 'publicado' | 'sugerido' | 'na-pasta'; letter: Letter | null; theme: string; number: number | null; file: string | null; feed: FeedPost | null; pieceKey: string | null; approx?: boolean; /** Data escolhida à mão no calendário (não é só sugestão). */ planned?: boolean }
 export interface ClientReport {
   id: string; name: string; handle: string | null;
   feedReadAt: string | null; feedError: string | null; needsLogin: boolean;
@@ -357,7 +358,8 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
   });
   const postFines = input.fines ? Object.fromEntries((input.feed?.posts ?? []).map((p) => [p.code, p.thumb ? input.fines![p.thumb] ?? null : null])) : undefined;
   const { crossed, orphans } = cross(pieces, input.feed, input.frames, postFines);
-  const month = today.slice(0, 7);
+  // o mês que a página está mostrando (antes era sempre o de hoje: janeiro aparecia com os números de dezembro)
+  const month = period.from.slice(0, 7);
   const cells: Record<string, Cell[]> = {};
   const put = (d: string, c: Cell) => { (cells[d] ??= []).push(c); };
   const fileOf = (p: Piece) => p.probe[0] ?? p.files[0] ?? null;
@@ -379,21 +381,32 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
   const occupied = (d: string) => (cells[d] ?? []).length > 0;
   const start = today > period.from ? today : period.from;
   const future = start <= period.to ? workdays(start, period.to) : [];
-  const plannedOf = (c: Crossed) => { for (const f of c.piece.files) { const d = input.planned?.[f.toLowerCase()]; if (d) return d; } return null; };
+  // o dia do calendário; sem ele, o que está no nome do arquivo (AAAA-MM-DD …), que é o padrão da casa
+  const plannedOf = (c: Crossed) => { for (const f of c.piece.files) { const d = input.planned?.[f.toLowerCase()]; if (d) return d; } return c.piece.date; };
   const allStock = crossed.filter((c) => c.state === 'estoque')
     .sort((a, b) => a.piece.month.localeCompare(b.piece.month) || (a.piece.number ?? 999) - (b.piece.number ?? 999) || a.piece.theme.localeCompare(b.piece.theme, 'pt-BR'));
   const suggested = new Map<string, string>();
-  for (const c of allStock) {
+  // sem o feed lido (cliente novo, mês que vem), a peça com dia marcado aparece no dia dela do mesmo jeito
+  const dated = [...allStock, ...crossed.filter((c) => c.state !== 'estoque' && c.state !== 'publicado')].filter((c) => c.piece.kind !== 'postado');
+  for (const c of dated) {
     const d = plannedOf(c);
     if (!d || d < start || d > period.to) continue;
     suggested.set(c.piece.key, d);
     put(d, { state: 'sugerido', letter: c.piece.format ? LETTER[c.piece.format] : null, theme: c.piece.theme, number: c.piece.number, file: fileOf(c.piece), feed: null, pieceKey: c.piece.key, planned: true });
   }
+  // dias que já passaram: mês anterior inteiro, ou peça que o feed ainda não conferiu. Fica no dia do nome, sem dizer que saiu
+  for (const c of crossed) {
+    const d = c.state === 'publicado' ? null : plannedOf(c);
+    if (!d || d < period.from || d > period.to || d >= today || (c.state === 'estoque' && period.to >= today)) continue;
+    put(d, { state: 'na-pasta', letter: c.piece.format ? LETTER[c.piece.format] : null, theme: c.piece.theme, number: c.piece.number, file: fileOf(c.piece), feed: null, pieceKey: c.piece.key, planned: true });
+  }
   const free = future.filter((d) => !occupied(d));
   // planejada para depois da meta: não puxa para antes. Peça na pasta de postados que o feed não mostra não é sugerida
   // de novo: a equipe já a deu por postada, então vira só o alerta "está em POSTADO e não aparece no feed" (Bolo de Mãe,
   // 16/12/2026: a Colherada já no ar aparecia para postar no dia)
-  const stock = allStock.filter((c) => !suggested.has(c.piece.key) && !((plannedOf(c) ?? '') > period.to) && c.piece.kind !== 'postado');
+  const stock = allStock.filter((c) => !suggested.has(c.piece.key) && !((plannedOf(c) ?? '') > period.to) && c.piece.kind !== 'postado'
+    // sobra de um mês anterior não preenche o mês seguinte sozinha: vai para lá pelo botão Próximo mês
+    && c.piece.month >= month);
   for (const c of stock) {
     const d = free.shift();
     if (!d) break;
@@ -430,7 +443,7 @@ export function clientReport(input: ClientInput, period: { from: string; to: str
     const clash = when ? themeDateConflict(p.theme, when) : null;
     if (clash) alerts.push({ kind: 'tema-data', text: `${label(p)}: tema de ${clash} e o encaixe sugerido cai em ${br(when!)}.`, file: fileOf(p), severity: 'media' });
   }
-  const orphansInPeriod = orphans.filter((o) => !o.pinned && o.date >= `${month}-01`);
+  const orphansInPeriod = orphans.filter((o) => !o.pinned && o.date >= `${month}-01` && o.date <= period.to);
   for (const o of orphansInPeriod) alerts.push({ kind: 'feed-fora-do-drive', text: `No feed em ${br(o.date)}${o.approx ? ' (data aproximada)' : ''} e não está no Drive: ${o.format === 'reels' ? 'Reels' : o.format === 'carrossel' ? 'Carrossel' : 'post'} ${o.alt ? `“${shortAlt(o.alt)}”` : o.url}.`, severity: 'media' });
   if (feedRead) {
     const videoInMonth = (input.feed?.posts ?? []).some((p) => p.format === 'reels' && p.date.slice(0, 7) === month) || crossed.some((c) => c.state === 'estoque' && isVideoFormat(c.piece.format));

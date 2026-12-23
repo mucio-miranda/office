@@ -63,9 +63,15 @@ export function driveDirs(root: string, rel: string) {
 }
 
 /** Pasta do cliente no Drive: a do último envio, a que tem o nome dele (até duas pastas abaixo) ou uma nova em CLIENTES. */
-export function clientDriveFolder(root: string, client: Pick<Client, 'name' | 'driveFolder'> | undefined) {
+export function clientDriveFolder(root: string, client: (Pick<Client, 'name' | 'driveFolder'> & { folder?: string | null }) | undefined) {
   if (!client) return '';
   if (client.driveFolder && insideDir(root, client.driveFolder) && existsSync(path.join(root, client.driveFolder))) return client.driveFolder;
+  // a pasta do cadastro já fica no Drive da agência: é ela, mesmo com nome diferente do cliente ("Allana Alcantara Vet" ×
+  // INATIVOS/OUTROS/ALLANA ALCÂNTARA - VETERINÁRIA). Sem isso a entrega criava uma pasta nova em CLIENTES
+  if (client.folder && path.isAbsolute(client.folder) && existsSync(client.folder)) {
+    const rel = path.relative(root, client.folder);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+  }
   const want = folderName(client.name);
   const subdirs = (rel: string) => (driveDirs(root, rel)?.dirs ?? []).filter((d) => !NOT_CLIENT_DIR.test(d)).map((d) => (rel ? `${rel}/${d}` : d));
   const same = (rel: string) => folderName(rel.split('/').pop()!) === want;

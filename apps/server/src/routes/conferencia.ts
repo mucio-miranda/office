@@ -4,17 +4,20 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { Client, Office } from '@office/shared';
+import type { Client, ContentPost, Office } from '@office/shared';
 import { requireMember, requireWorker } from '../auth.ts';
 import { all, logActivity, one } from '../db.ts';
 import { clientPaths, layoutMap } from '../clients/layout.ts';
-import { postedDirIn, postedName, squadName } from '../clients/month.ts';
+import { assignPiece, postedDirIn, postedName, retargetPosts, squadName } from '../clients/month.ts';
+import { redate } from '../clients/order.ts';
+import { moveHashes } from '../feed/hash.ts';
 import { squadKey } from '../clients/squads.ts';
 import { AUTO_MOVE_DISTANCE, type ClientReport, calendarText, squadReport } from '../feed/core.ts';
 import { cleanHandle } from '../feed/instagram.ts';
 import { THUMBS_DIR, cachedFeed, machineName, readFeed } from '../feed/reader.ts';
-import { readSquads, scanClient, squadsFile, type SquadClient } from '../feed/scan.ts';
-import { addDays, lastDayOfMonth, monthsIn, nextMonth } from '../feed/workdays.ts';
+import { readSquads, scanClient, squadsFile, type SquadClient, type SquadInfo } from '../feed/scan.ts';
+import { clientDriveFolder } from '../clients/drive.ts';
+import { addDays, firstFreeWorkday, lastDayOfMonth, monthsIn, nextMonth } from '../feed/workdays.ts';
 import { parseFeedName } from '../feed/names.ts';
 import { plannedOf, reportOf } from '../feed/report.ts';
 
@@ -29,7 +32,8 @@ const todayBr = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0,
 /** Quantos dias para trás a leitura do feed vai (pedido do dono, 16/12/2026). */
 const FEED_DAYS = 60;
 const base = (p: string) => squadKey(p.split(/[\\/]/).filter(Boolean).pop() ?? '');
-const plans = new Map<string, { officeId: string; base: string; file: string; pairs: [string, string][]; label: string; clientName: string; createdAt: number }>();
+/** `after`: o que o Office acerta depois que o organizar.py moveu (data e caminhos do post). */
+const plans = new Map<string, { officeId: string; base: string; file: string; pairs: [string, string][]; label: string; clientName: string; createdAt: number; after?: (by: string) => void }>();
 
 export function registerConferencia(app: FastifyInstance, hooks: { commitSquads: (office: Office, file: string, message: string) => void }) {
   const ctx = (req: FastifyRequest, reply: FastifyReply, worker = false) => {
@@ -43,6 +47,20 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     return { officeId, office, driveRoot: office.driveRoot };
   };
 
+  /**
+   * Os squads do squads.json e, no fim, "Fora dos squads": cliente ativo do Office com pasta no Drive que ninguém pôs num
+   * squad ainda (cliente novo). Sem isso ele não aparecia no Conteúdo do mês.
+   */
+  const squadsWithRest = (office: Office): SquadInfo[] => {
+    const squads = readSquads(office.rootPath);
+    const known = squads.flatMap((s) => s.clientes);
+    const rest = all<Client>("SELECT * FROM clients WHERE office_id = ? AND status = 'ativo' AND kind = 'cliente' ORDER BY name", office.id)
+      .map((c) => ({ c, pasta: clientDriveFolder(office.driveRoot!, c) }))
+      .filter(({ c, pasta }) => existsSync(path.join(office.driveRoot!, pasta)) && !known.some((k) => base(k.pasta) === base(pasta) || squadKey(k.nome) === squadKey(c.name)))
+      .map(({ c, pasta }): SquadClient => ({ nome: c.name, pasta, instagram: null, status: null }));
+    return rest.length ? [...squads, { id: 'fora-dos-squads', nome: 'Fora dos squads', socialMedia: null, design: null, clientes: rest }] : squads;
+  };
+
   const periodOf = (q: any) => {
     const today = todayBr();
     const to = DATE.test(q?.ate ?? '') ? q.ate : lastDayOfMonth(today.slice(0, 7));
@@ -54,7 +72,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const c = ctx(req, reply);
     if (!c) return;
     const q = req.query as { squad?: string; de?: string; ate?: string };
-    const squads = readSquads(c.office.rootPath);
+    const squads = squadsWithRest(c.office);
     const squad = squads.find((s) => s.id === q.squad) ?? squads[0];
     if (!squad) return reply.code(404).send({ error: 'Nenhum squad no squads.json.' });
     const { today, period } = periodOf(q);
@@ -83,7 +101,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     if (!c) return;
     const b = z.object({ pasta: z.string().max(300), de: z.string().regex(DATE).optional() }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'Cliente inválido.' });
-    const cl = readSquads(c.office.rootPath).flatMap((s) => s.clientes).find((x) => x.pasta === b.data.pasta);
+    const cl = squadsWithRest(c.office).flatMap((s) => s.clientes).find((x) => x.pasta === b.data.pasta);
     if (!cl) return reply.code(404).send({ error: 'Cliente não está em nenhum squad.' });
     if (!cl.instagram) return reply.code(400).send({ error: `${cl.nome} não tem @ do Instagram cadastrado.` });
     const from = b.data.de ?? `${todayBr().slice(0, 7)}-01`;
@@ -122,7 +140,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const raw = JSON.parse(text);
     let hit = 0;
     for (const s of raw.squads ?? []) for (const cl of s.clientes ?? []) if (cl?.pasta === b.data.pasta) { if (handle) cl.instagram = handle; else delete cl.instagram; hit++; }
-    if (!hit) return reply.code(404).send({ error: 'Cliente não encontrado no squads.json.' });
+    if (!hit) return reply.code(404).send({ error: 'Este cliente ainda não está em nenhum squad: ponha ele num squad para cadastrar o @.' });
     writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
     hooks.commitSquads(c.office, file, `Instagram de ${b.data.pasta.split('/').pop()}: ${handle ? `@${handle}` : 'removido'}`);
     return { instagram: handle };
@@ -170,13 +188,13 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     if (!c) return;
     const b = z.object({
       pasta: z.string().max(300),
-      tipo: z.enum(['postado', 'virada', 'encaixar']),
+      tipo: z.enum(['postado', 'virada', 'encaixar', 'proximo-mes']),
       files: z.array(z.string().max(600)).max(60).optional(),
       number: z.number().int().min(1).max(999).optional(),
       mes: z.string().regex(/^\d{4}-\d{2}$/).optional(),
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'Pedido inválido.' });
-    const cl = readSquads(c.office.rootPath).flatMap((s) => s.clientes).find((x) => x.pasta === b.data.pasta);
+    const cl = squadsWithRest(c.office).flatMap((s) => s.clientes).find((x) => x.pasta === b.data.pasta);
     if (!cl) return reply.code(404).send({ error: 'Cliente não está em nenhum squad.' });
     const clientDir = path.join(c.driveRoot, ...cl.pasta.split(/[\\/]/));
     const redes = path.join(clientDir, layoutMap(c.office.rootPath).novo.redes);
@@ -184,6 +202,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const pairs: [string, string][] = [];
     const skipped: string[] = [];
     let label = '';
+    let after: ((by: string) => void) | undefined;
     const today = todayBr();
 
     if (b.data.tipo === 'postado' || b.data.tipo === 'encaixar') {
@@ -206,6 +225,41 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
           pairs.push([f, path.join(path.dirname(f), squadName({ date: p?.date, format: fmt, theme: p?.theme ?? path.basename(f, path.extname(f)) }, i, imgs.length, path.extname(f)))]);
         });
       }
+    } else if (b.data.tipo === 'proximo-mes') {
+      // uma peça que não vai sair neste mês: vai para a pasta do mês seguinte, no 1º dia útil livre de lá
+      const files = b.data.files ?? [];
+      if (!files.length || !files.every((f) => insideRedes(f) && existsSync(f))) return reply.code(400).send({ error: 'Arquivo fora da pasta REDES SOCIAIS do cliente ou que não existe mais.' });
+      if (files.some((f) => /[\\/]POSTAD[OA]S?[\\/][^\\/]+$/i.test(f))) return reply.code(400).send({ error: 'Peça em POSTADO já foi ao ar: não vai para o próximo mês.' });
+      const mes = b.data.mes ?? today.slice(0, 7);
+      const next = nextMonth(mes);
+      const scannedNext = await scanClient(c.driveRoot, cl, [mes, next]);
+      // pasta do mês seguinte ainda não existe: o nome segue o da pasta deste mês (só o mês muda), como a equipe já usa
+      const made = clientPaths(clientDir, layoutMap(c.office.rootPath)).abs('mes', { mes: next });
+      const cur = scannedNext.monthDirs[mes];
+      const rest = cur ? path.basename(cur).split(' – ').slice(1).join(' – ') : '';
+      const nextDir = scannedNext.monthDirs[next] ?? (cur && rest ? path.join(path.dirname(cur), `${path.basename(made).split(' – ')[0]} – ${rest}`) : made);
+      if (files.some((f) => path.dirname(path.resolve(f)).toLowerCase() === path.resolve(nextDir).toLowerCase())) return reply.code(400).send({ error: 'A peça já está na pasta do próximo mês.' });
+      const oc = all<Client>('SELECT * FROM clients WHERE office_id = ?', c.officeId).find((x) => (x.folder && base(x.folder) === base(cl.pasta)) || squadKey(x.name) === squadKey(cl.nome));
+      const own = new Set(files.map((f) => f.toLowerCase()));
+      const posts = oc ? all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', c.officeId, oc.id) : [];
+      // ocupado: post do Office com dia lá (menos o desta peça) e arquivo da pasta de lá com o dia no nome
+      const taken = [
+        ...posts.filter((p) => p.status !== 'cancelado' && p.date?.startsWith(next) && ![...p.files, ...p.deliveries.map((d) => d.to)].some((f) => own.has(f.toLowerCase()))).map((p) => p.date),
+        ...scannedNext.files.filter((f) => f.month === next).map((f) => parseFeedName(f.path)?.date).filter((d): d is string => !!d?.startsWith(next)),
+      ];
+      const day = firstFreeWorkday(next, taken);
+      const p = parseFeedName(files[0]);
+      const theme = p?.theme ?? path.basename(files[0], path.extname(files[0]));
+      const format = p?.format === 'stopmotion' || p?.format === 'reels' ? 'reels' : p?.format === 'carrossel' ? 'carrossel' : 'estatico';
+      label = `Passar "${theme}" para ${day ? `${day.slice(8)}/${day.slice(5, 7)}` : `${next} (sem dia: o mês está cheio)`}`;
+      for (const f of files) pairs.push([f, path.join(nextDir, redate(f, day))]);
+      after = (by) => {
+        const renames = pairs.map(([from, to]) => ({ from, to }));
+        moveHashes(renames);
+        if (!oc) return;
+        retargetPosts(c.officeId, oc.id, renames);
+        if (day) assignPiece(c.officeId, oc.id, { files: pairs.map(([, to]) => to), date: day, format, theme }, by);
+      };
     } else {
       // virada do mês: publicado na raiz > POSTADOS do mês; estoque > raiz do mês seguinte. Precisa do feed lido.
       const mes = b.data.mes ?? today.slice(0, 7);
@@ -231,7 +285,7 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     const rel = (f: string) => path.relative(redes, f).split(path.sep).join('/');
     writeFileSync(file, JSON.stringify({ base: redes, mover: pairs.map(([o, d]) => [rel(o), rel(d)]) }, null, 1));
     const sim = await runOrganizar(c.office, file, false);
-    plans.set(id, { officeId: c.officeId, base: redes, file, pairs, label, clientName: cl.nome, createdAt: Date.now() });
+    plans.set(id, { officeId: c.officeId, base: redes, file, pairs, label, clientName: cl.nome, createdAt: Date.now(), after });
     return { id, label, ok: sim.ok, output: sim.output, skipped, count: pairs.length };
   });
 
@@ -244,7 +298,11 @@ export function registerConferencia(app: FastifyInstance, hooks: { commitSquads:
     if (Date.now() - p.createdAt > 30 * 60_000) { plans.delete(id); return reply.code(409).send({ error: 'Plano antigo: simule de novo.' }); }
     const res = await runOrganizar(c.office, p.file, true);
     plans.delete(id);
-    if (res.ok) logActivity(c.officeId, `user:${req.user.id}`, 'moveu arquivos na conferência de feed', `${p.clientName}: ${p.label} (${p.pairs.length} arquivos)`);
+    if (res.ok) {
+      logActivity(c.officeId, `user:${req.user.id}`, 'moveu arquivos na conferência de feed', `${p.clientName}: ${p.label} (${p.pairs.length} arquivos)`);
+      // os arquivos já foram: se o registro do post não acompanhar, a próxima leitura da pasta acerta pelo nome
+      try { p.after?.(`user:${req.user.id}`); } catch (e) { req.log.error(e); }
+    }
     return res.ok ? res : reply.code(409).send({ error: res.output || 'O organizar.py recusou o plano.' });
   });
 }

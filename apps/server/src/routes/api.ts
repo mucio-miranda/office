@@ -2,6 +2,7 @@ import { codexExecutable } from '../agents/codex.ts';
 import { registerCodex } from './codex.ts';
 import { registerCerebro } from './cerebro.ts';
 import { registerConferencia } from './conferencia.ts';
+import { registerApresentacao } from './apresentacao.ts';
 import { applyTakes } from '../motion/takes.ts';
 import { ensureGrading } from '../motion/hyperframes.ts';
 import { registerMotion } from './motion.ts';
@@ -1008,6 +1009,7 @@ export async function api(app: FastifyInstance) {
       } catch { /* sem histórico git: o arquivo já mudou */ }
     };
     registerConferencia(r, { commitSquads });
+    registerApresentacao(r);
     const squadBody = z.object({ nome: z.string().trim().min(2).max(60), socialMedia: z.string().trim().max(60).nullable().optional(), designProducao: z.string().trim().max(60).nullable().optional() });
     // squads: criar, mudar nome e pessoas, remover (o squads.json é o mesmo que as skills leem)
     r.post('/api/offices/:officeId/squads', async (req, reply) => {
@@ -1383,7 +1385,7 @@ export async function api(app: FastifyInstance) {
     r.get('/api/offices/:officeId/thumb', async (req, reply) => {
       if (!requireMember(req, reply)) return;
       const file = path.resolve((req.query as any).path ?? '');
-      const w = Math.max(80, Math.min(640, Number((req.query as any).w) || 320));
+      const w = Math.max(80, Math.min(1080, Number((req.query as any).w) || 320));
       if (!inside((req.params as any).officeId, file) || !existsSync(file)) return reply.code(404).send({ error: 'Arquivo não encontrado' });
       // foto RAW da câmera: a miniatura sai da prévia JPEG que vem dentro dela
       const src = RAW.test(file) ? await rawPreview(file) : HEIC.test(file) ? await heicJpeg(file) : file;

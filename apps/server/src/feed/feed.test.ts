@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeedName } from './names.ts';
 import { type DriveFile, type FeedPost, type FeedSnapshot, SAME_IMAGE, calendarText, clientReport, correlation, groupFiles, hamming, videoFrame, squadReport, themeDateConflict, whatsappText } from './core.ts';
-import { addDays, easter, holidayOf, workdays, workdaysSince } from './workdays.ts';
+import { addDays, easter, firstFreeWorkday, holidayOf, workdays, workdaysSince } from './workdays.ts';
 import { altDate, brDay, cleanHandle, markPinned, oldestOf, shortcodeDate, toFeedPost } from './instagram.ts';
 
 const ctx = { year: 2026, month: 12 };
@@ -244,7 +244,10 @@ test('14/12/2026 · squad: dias vazios até 08/01, total que falta e texto para 
   const names = Object.keys(FEED);
   const reps = names.map(report);
   // 20 dias úteis de 14/12 a 08/01; o estoque de cada cliente ocupa os primeiros
-  for (const r of reps) assert.equal(r.summary.emptyDays.length, Math.max(0, 20 - (r.cells['2026-12-14']?.some((c) => c.state === 'publicado') ? 1 : 0) - r.summary.stockTotal), r.name);
+  // (menos a que tem no nome um dia fora disso, e fica nele: a da Dra. Daniella de 14/01, depois da meta, e a da Fernanda de sábado, 19/12)
+  const later = (r: (typeof reps)[number]) => r.pieces.filter((p) => p.state === 'estoque' && p.piece.kind !== 'postado' && ['2027-01-14', '2026-12-19'].includes(p.piece.date ?? '') && (p.suggested ?? p.piece.date) === p.piece.date).length;
+  assert.deepEqual(reps.filter(later).map((r) => [r.name, later(r)]), [['Dra. Daniella', 1], ['Fernanda Miranda', 1]]);
+  for (const r of reps) assert.equal(r.summary.emptyDays.length, Math.max(0, 20 - (r.cells['2026-12-14']?.some((c) => c.state === 'publicado') ? 1 : 0) - r.summary.stockTotal + later(r)), r.name);
   const sq = squadReport(reps, { from: '2026-12-01', to: '2027-01-08' }, '2026-12-14');
   assert.equal(sq.missing, reps.reduce((n, r) => n + r.summary.emptyDays.length, 0));
   const text = whatsappText('Giovana & Múcio', sq);
@@ -416,4 +419,32 @@ test('impressão fina desmente o par da de 64 bits: arte diferente com o mesmo d
   // miniatura sem impressão fina (não baixou): vale a de 64 bits, como antes
   const semThumb = clientReport({ ...input, fines: { [criminal]: retrato } }, period, '2026-12-20');
   assert.equal(state(semThumb, criminal).feed?.code, 'FRANCA');
+});
+
+test('próximo mês: 1º dia útil livre, sem feriado nem dia ocupado (Ana Catunda, 20/12/2026)', () => {
+  // 01/01/2027 é sexta e feriado; 02 e 03 são fim de semana
+  assert.equal(firstFreeWorkday('2027-01', []), '2027-01-04');
+  assert.equal(firstFreeWorkday('2027-01', ['2027-01-04', '2027-01-05']), '2027-01-06');
+  assert.equal(firstFreeWorkday('2027-02', workdays('2027-02-01', '2027-02-28')), null);
+});
+
+test('troca de mês: janeiro mostra janeiro, novembro mostra novembro (23/12/2026)', () => {
+  const file = (month: string, name: string, kind: DriveFile['kind'] = 'raiz'): DriveFile => ({ path: `C:\\x\\${month}\\${name}`, month, kind });
+  const files = [
+    file('2026-11', '2026-11-10 Estático – Antigo.png'), file('2026-12', 'Estático – Sobra de dezembro.png'),
+    file('2027-01', '2027-01-04 Carrossel – Leishmaniose – 01.png'), file('2027-01', '2027-01-04 Carrossel – Leishmaniose – 02.png'),
+  ];
+  const post = (code: string, date: string): FeedPost => ({ code, url: '', format: 'estatico', date, approx: false, pinned: false, thumb: null, alt: '' });
+  const feed: FeedSnapshot = { handle: 'x', readAt: '2026-12-23T10:00:00Z', oldest: '2026-10-25', posts: [post('N', '2026-11-03'), post('D', '2026-12-02')] };
+  const run = (from: string, to: string, f: FeedSnapshot | null = feed) => clientReport({ id: 'x', name: 'x', handle: 'x', files, scanAlerts: [], feed: f }, { from, to }, '2026-12-23');
+  const jan = run('2027-01-01', '2027-01-31');
+  // o dia é o do nome do arquivo e a sobra de dezembro não ocupa janeiro
+  assert.deepEqual(Object.entries(jan.cells).filter(([d]) => d >= '2027-01').map(([d, c]) => [d, c[0].theme, c[0].planned]), [['2027-01-04', 'Leishmaniose', true]]);
+  assert.equal(jan.summary.postedTotal, 0);
+  // cliente novo, feed ainda não lido: a peça aparece no dia dela
+  assert.equal(run('2027-01-01', '2027-01-31', null).cells['2027-01-04'][0].state, 'sugerido');
+  const nov = run('2026-11-01', '2026-11-30');
+  assert.equal(nov.cells['2026-11-10'][0].state, 'na-pasta');
+  assert.equal(nov.summary.postedTotal, 1);
+  assert.equal(run('2026-12-01', '2026-12-31').summary.postedTotal, 1);
 });

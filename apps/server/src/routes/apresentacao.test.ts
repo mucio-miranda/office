@@ -1,0 +1,93 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'office-apres-'));
+process.env.OFFICE_DATA = dataDir;
+// Netlify de mentira: guarda os arquivos por SHA1 e pede só os que faltam
+const have = new Map<string, Buffer>();
+let files: Record<string, string> = {}, uploads = 0, deploys = 0, subs: object[] = [];
+const net: Server = createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (c) => chunks.push(c)).on('end', () => {
+    const raw = Buffer.concat(chunks), u = req.url!, send = (j: unknown) => res.setHeader('content-type', 'application/json').end(JSON.stringify(j));
+    if (req.headers.authorization !== `Bearer ${'t'.repeat(30)}`) return res.writeHead(401).end('{}');
+    if (u === '/user') return send({ email: 'dono@exemplo.com' });
+    if (u.startsWith('/sites?')) return send([]);
+    if (u === '/sites') return send({ id: 's1', name: JSON.parse(raw.toString()).name, ssl_url: 'https://teste.netlify.app' });
+    if (u === '/sites/s1/deploys') { deploys++; files = JSON.parse(raw.toString()).files; return send({ id: 'd1', required: Object.values(files).filter((s) => !have.has(s)) }); }
+    if (u.startsWith('/deploys/d1/files/')) { uploads++; have.set(createHash('sha1').update(raw).digest('hex'), raw); return send({}); }
+    if (u === '/deploys/d1') return send({ state: Object.values(files).every((s) => have.has(s)) ? 'ready' : 'error' });
+    if (u === '/sites/s1/forms') return send([{ id: 'f1', name: 'respostas' }]);
+    if (u.startsWith('/forms/f1/submissions')) return send(u.includes('spam') ? [] : subs);
+    res.writeHead(404).end('{}');
+  });
+});
+await new Promise<void>((r) => net.listen(0, '127.0.0.1', r));
+process.env.NETLIFY_API = `http://127.0.0.1:${(net.address() as { port: number }).port}`;
+const { api } = await import('./api.ts');
+const { db } = await import('../db.ts');
+
+let app: FastifyInstance, token = '', O = '', B = '', month = '';
+const call = async (method: string, url: string, body?: unknown) => {
+  const res = await app.inject({ method: method as 'GET', url, remoteAddress: '127.0.0.1', headers: { host: 'localhost', ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { payload: body as object } : {}) });
+  return { status: res.statusCode, json: res.headers['content-type']?.toString().includes('json') ? JSON.parse(res.body) : {}, text: res.body };
+};
+before(async () => {
+  const root = path.join(dataDir, 'raiz');
+  month = path.join(root, 'CLIENTES', 'ANA', 'REDES SOCIAIS', '2027-01 Janeiro – Ana');
+  mkdirSync(month, { recursive: true });
+  mkdirSync(path.join(root, 'CLIENTES', 'ANA', 'ARQUIVOS – ANA'));
+  for (const n of ['01', '02']) writeFileSync(path.join(month, `2027-01-04 Carrossel – Tema bom – ${n}.png`), `arte ${n}`);
+  writeFileSync(path.join(month, '2027-01-06 Estático – Outro.png'), 'arte outro');
+  app = Fastify();
+  await app.register(api);
+  token = (await call('POST', '/api/auth/enter', { name: 'Dona', pin: 'senha-forte-1' })).json.token;
+  O = `/api/offices/${(await call('POST', '/api/offices', { name: 'REZZU', rootPath: root })).json.id}`;
+  const c = (await call('POST', `${O}/clients`, { name: 'Ana', folder: path.join(root, 'CLIENTES', 'ANA') })).json.client;
+  B = `${O}/clients/${c.id}/mes/2027-01/apresentacao`;
+});
+after(async () => { await app.close(); net.close(); db.close(); rmSync(dataDir, { recursive: true, force: true }); });
+
+test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa quando muda', async () => {
+  let s = (await call('GET', `${B}/estado`)).json;
+  assert.equal(s.posts.length, 2);
+  assert.ok(s.posts.every((p: any) => !p.approved));
+  assert.equal((await call('POST', `${B}/enviar`, {})).status, 409);
+  assert.equal((await call('PUT', `${O}/netlify`, { token: 'x'.repeat(30), nome: 'teste' })).status, 400);
+  assert.equal((await call('PUT', `${O}/netlify`, { token: 't'.repeat(30), nome: 'teste' })).json.conectado, true);
+  assert.match((await call('POST', `${B}/enviar`, {})).json.error, /Nenhum post aprovado/);
+
+  const id = s.posts[0].id;
+  s = (await call('PUT', `${B}/post`, { id, caption: 'Legenda boa', approve: true })).json;
+  assert.deepEqual(s.posts.map((p: any) => [p.approved, p.caption]), [[true, 'Legenda boa'], [false, '']]);
+
+  s = (await call('POST', `${B}/enviar`, {})).json;
+  assert.match(s.sent.url, /^https:\/\/teste\.netlify\.app\/ana-janeiro-[0-9a-f]{12}\/$/);
+  assert.equal(s.sent.changed, false);
+  const slug = s.sent.url.split('/').at(-2), page = have.get(files[`/${slug}/index.html`])!.toString();
+  assert.ok(page.includes('Tema bom') && page.includes('Legenda boa') && !page.includes('Outro') && !page.includes('raiz'));
+  assert.ok(have.get(files['/index.html'])!.toString().includes('data-netlify="true"') && !have.get(files['/index.html'])!.toString().includes(slug));
+
+  const v = page.match(/class="answer" data-id="[^"]+" data-v="([^"]+)"/)![1];
+  subs = [{ created_at: '2027-01-01T10:00:00Z', data: { pagina: slug, respostas: JSON.stringify([{ id, v, r: 'fix', t: 'Trocar a foto' }, { id: 'inventado', r: 'ok' }]) } }, { created_at: '2027-01-01T11:00:00Z', data: { pagina: 'outra', respostas: '[]' } }];
+  s = (await call('GET', `${B}/estado`)).json;
+  assert.deepEqual(s.sent.answers.map((a: any) => [a.id, a.r, a.t, a.old]), [[id, 'fix', 'Trocar a foto', undefined]]);
+
+  // corrigiu a arte: o link continua igual até atualizar; depois, só sobe o que mudou e a resposta antiga sai
+  writeFileSync(path.join(month, '2027-01-04 Carrossel – Tema bom – 02.png'), 'arte 02 corrigida');
+  s = (await call('GET', `${B}/estado`)).json;
+  assert.equal(s.sent.changed, true);
+  const before = uploads;
+  s = (await call('POST', `${B}/enviar`, {})).json;
+  assert.equal(s.sent.url.split('/').at(-2), slug);
+  assert.equal(s.sent.changed, false);
+  assert.equal(s.sent.answers.length, 0);
+  assert.ok(uploads - before <= 3);
+  assert.equal(deploys, 2);
+});
