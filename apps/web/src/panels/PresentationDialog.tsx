@@ -70,8 +70,8 @@ export function PresentationDialog({ clientId, name, mes, monthLabel, onClose }:
             </section>
             {!st.netlify.conectado ? (owner ? <section>
               <h5>Conectar a Netlify</h5>
-              <p className="small muted">Na Netlify, crie um Personal access token e cole aqui. Fica só neste computador.</p>
-              <label className="small">Endereço<input value={site} onChange={(e) => setSite(e.target.value.toLowerCase())} /></label>
+              <p className="small muted">Na Netlify, crie um Personal access token e cole aqui. Ele dá acesso à conta toda e fica só neste computador. O Office cria um site próprio e não publica nos seus outros projetos.</p>
+              {st.netlify.url ? <p className="small">Site: {st.netlify.url}</p> : <label className="small">Nome do site novo<input value={site} onChange={(e) => setSite(e.target.value.toLowerCase())} /></label>}
               <label className="small">Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" /></label>
               <button className="small primary" disabled={!token || !!busy} onClick={connect}>{busy === 'netlify' ? 'Conectando…' : 'Conectar'}</button>
             </section> : <p className="muted small">O dono do escritório precisa conectar a Netlify para enviar.</p>)

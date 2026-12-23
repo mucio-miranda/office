@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -18,7 +18,8 @@ const net: Server = createServer((req, res) => {
     const raw = Buffer.concat(chunks), u = req.url!, send = (j: unknown) => res.setHeader('content-type', 'application/json').end(JSON.stringify(j));
     if (req.headers.authorization !== `Bearer ${'t'.repeat(30)}`) return res.writeHead(401).end('{}');
     if (u === '/user') return send({ email: 'dono@exemplo.com' });
-    if (u.startsWith('/sites?')) return send([]);
+    if (u === '/sites/s1') return send({ id: 's1', name: 'teste', ssl_url: 'https://teste.netlify.app' });
+    if (u === '/sites' && JSON.parse(raw.toString()).name === 'projeto-antigo') return res.writeHead(422).end('{}');
     if (u === '/sites') return send({ id: 's1', name: JSON.parse(raw.toString()).name, ssl_url: 'https://teste.netlify.app' });
     if (u === '/sites/s1/deploys') { deploys++; files = JSON.parse(raw.toString()).files; return send({ id: 'd1', required: Object.values(files).filter((s) => !have.has(s)) }); }
     if (u.startsWith('/deploys/d1/files/')) { uploads++; have.set(createHash('sha1').update(raw).digest('hex'), raw); return send({}); }
@@ -31,6 +32,7 @@ const net: Server = createServer((req, res) => {
 await new Promise<void>((r) => net.listen(0, '127.0.0.1', r));
 process.env.NETLIFY_API = `http://127.0.0.1:${(net.address() as { port: number }).port}`;
 const { api } = await import('./api.ts');
+const { deployNetlify } = await import('../clients/netlify.ts');
 const { db } = await import('../db.ts');
 
 let app: FastifyInstance, token = '', O = '', B = '', month = '';
@@ -60,6 +62,16 @@ test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa 
   assert.ok(s.posts.every((p: any) => !p.approved));
   assert.equal((await call('POST', `${B}/enviar`, {})).status, 409);
   assert.equal((await call('PUT', `${O}/netlify`, { token: 'x'.repeat(30), nome: 'teste' })).status, 400);
+  // projeto que já existe na conta: recusa e não guarda nada
+  const taken = await call('PUT', `${O}/netlify`, { token: 't'.repeat(30), nome: 'projeto-antigo' });
+  assert.equal(taken.status, 400);
+  assert.match(taken.json.error, /só publica em um site criado por ele/);
+  assert.equal(existsSync(path.join(dataDir, 'netlify.json')), false);
+  // configuração apontando para um site que o Office não criou também não publica
+  writeFileSync(path.join(dataDir, 'netlify.json'), JSON.stringify({ token: 't'.repeat(30), siteId: 'outro' }));
+  assert.equal((await call('GET', `${B}/estado`)).json.netlify.conectado, false);
+  await assert.rejects(deployNetlify({ '/index.html': { text: 'x' } }), /criado pelo Office/);
+  assert.equal(deploys, 0);
   assert.equal((await call('PUT', `${O}/netlify`, { token: 't'.repeat(30), nome: 'teste' })).json.conectado, true);
   assert.match((await call('POST', `${B}/enviar`, {})).json.error, /Nenhum post aprovado/);
 
@@ -90,4 +102,13 @@ test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa 
   assert.equal(s.sent.answers.length, 0);
   assert.ok(uploads - before <= 3);
   assert.equal(deploys, 2);
+
+  // token vencido: a janela volta a pedir a conexão, sem perder o link
+  const cfg = path.join(dataDir, 'netlify.json');
+  writeFileSync(cfg, JSON.stringify({ ...JSON.parse(readFileSync(cfg, 'utf8')), token: 'vencido' }));
+  s = (await call('GET', `${B}/estado`)).json;
+  assert.equal(s.netlify.conectado, false);
+  assert.ok(s.sent.url.includes(slug));
+  // reconectar volta ao mesmo site, mesmo digitando outro nome
+  assert.equal((await call('PUT', `${O}/netlify`, { token: 't'.repeat(30), nome: 'outro-nome' })).json.url, 'https://teste.netlify.app');
 });
