@@ -25,7 +25,7 @@ export function cachedFeed(handle: string | null): FeedSnapshot | null {
   try { return JSON.parse(readFileSync(snapFile(h), 'utf8')); } catch { return null; }
 }
 
-function browserPath() {
+export function browserPath() {
   const bases = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean) as string[];
   const candidates = [process.env.OFFICE_CHROME_BIN, ...bases.flatMap((d) => ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].map((p) => path.join(d, p)))];
   const exe = candidates.find((p) => p && existsSync(p));

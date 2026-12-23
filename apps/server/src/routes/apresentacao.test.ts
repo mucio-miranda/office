@@ -9,6 +9,12 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'office-apres-'));
 process.env.OFFICE_DATA = dataDir;
+process.env.OFFICE_NO_PROFILE = '1'; // nada de Instagram no teste
+// Claude de mentira: responde pelo que veio no pedido e guarda os argumentos
+process.env.CLAUDE_BIN = path.join(dataDir, 'claude.mjs');
+writeFileSync(process.env.CLAUDE_BIN, `import { writeFileSync } from 'node:fs'; let s = ''; for await (const d of process.stdin) s += d;
+writeFileSync(new URL('./pedido.json', import.meta.url), JSON.stringify({ args: process.argv.slice(2), s, cwd: process.cwd() }));
+const n = s.match(/^Post \\d+:/gm).length; console.log(JSON.stringify({ result: 'Aqui: ' + JSON.stringify(Array.from({ length: n }, (_, i) => ({ post: i + 1, legenda: 'IA ' + (i + 1) }))) }));`);
 // Netlify de mentira: guarda os arquivos por SHA1 e pede só os que faltam
 const have = new Map<string, Buffer>();
 let files: Record<string, string> = {}, uploads = 0, deploys = 0, subs: object[] = [];
@@ -111,4 +117,30 @@ test('apresentação: aprova, publica só o aprovado, recebe a resposta e avisa 
   assert.ok(s.sent.url.includes(slug));
   // reconectar volta ao mesmo site, mesmo digitando outro nome
   assert.equal((await call('PUT', `${O}/netlify`, { token: 't'.repeat(30), nome: 'outro-nome' })).json.url, 'https://teste.netlify.app');
+});
+
+test('apresentação: legendas por IA ficam como sugestão até alguém aprovar; a agenda do planejamento entra no Office', async () => {
+  const wait = async () => { for (let i = 0; i < 100; i++) { const s = (await call('GET', `${B}/estado?rapido=1`)).json; if (!s.posts.some((p: any) => p.writing)) return s; await new Promise((r) => setTimeout(r, 100)); } throw new Error('não terminou'); };
+  let s = (await call('POST', `${B}/legendas`, {})).json;
+  assert.deepEqual(s.posts.map((p: any) => p.writing), [false, true]); // o que já tem legenda não é refeito
+  assert.equal((await call('POST', `${B}/legendas`, {})).status, 409);
+  s = await wait();
+  assert.equal(s.writeError, null);
+  assert.deepEqual(s.posts.map((p: any) => [p.caption, p.suggestion, p.approved]), [['Legenda boa', null, true], ['', 'IA 1', false]]);
+  const ask = JSON.parse(readFileSync(path.join(dataDir, 'pedido.json'), 'utf8'));
+  assert.ok(ask.cwd.endsWith('ANA') && ask.s.includes('Outro') && !ask.s.includes('Tema bom'));
+  assert.equal(ask.args[ask.args.indexOf('--tools') + 1], 'Read,Glob,Grep');
+  assert.ok(!(await call('GET', B)).text.includes('IA 1')); // sugestão não aparece na página
+  s = (await call('PUT', `${B}/post`, { id: s.posts[1].id, caption: 'IA 1 revisada', approve: true })).json;
+  assert.deepEqual([s.posts[1].caption, s.posts[1].suggestion, s.posts[1].approved], ['IA 1 revisada', null, true]);
+
+  const plan = path.join(path.dirname(path.dirname(month)), 'ARQUIVOS – ANA', 'PROJETOS', 'FEED 2027-01 Janeiro', 'planejamento');
+  mkdirSync(plan, { recursive: true });
+  writeFileSync(path.join(plan, 'calendario.json'), JSON.stringify({ posts: [
+    { data: '2027-01-04', formato: 'Carrossel', tema: 'Tema bom!' }, { data: '2027-01-08', formato: 'Reels', tema: 'Bastidor', legenda: 'rascunho' }, { data: '2027-02-01', formato: 'Reels', tema: 'Fevereiro' }] }));
+  s = (await call('GET', `${B}/estado`)).json;
+  assert.deepEqual(s.planned, [{ date: '2027-01-08', format: 'reels', theme: 'Bastidor', inOffice: false }]);
+  s = (await call('POST', `${B}/agenda`, {})).json;
+  assert.deepEqual(s.planned.map((p: any) => [p.theme, p.inOffice]), [['Bastidor', true]]);
+  assert.equal((await call('POST', `${B}/agenda`, {})).status, 409);
 });

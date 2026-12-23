@@ -10,9 +10,17 @@ import { config } from '../config.ts';
 import { broadcast, invalidate } from '../realtime.ts';
 import { assignPiece, isMonth, monthDir } from '../clients/month.ts';
 import { connectNetlify, deployNetlify, netlifyAnswers, netlifyStatus } from '../clients/netlify.ts';
-import { type PresentedPost, renderPresentation } from '../clients/presentation.ts';
+import { setSuggestions, suggestionsOf, writeCaptions, writingOf } from '../clients/captions.ts';
+import { type PresentedPost, type ShownProfile, renderPresentation } from '../clients/presentation.ts';
 import { loadPresentation } from '../clients/presentationLoad.ts';
+import { layoutMap } from '../clients/layout.ts';
+import { planningOf, withoutArt } from '../clients/planned.ts';
+import { savePosts } from '../agents/calendar.ts';
+import { squadKey } from '../clients/squads.ts';
 import { thumbOf } from '../clients/thumb.ts';
+import { cleanHandle } from '../feed/instagram.ts';
+import { type Profile, avatarOf, cachedProfile, growth, isReading, profileForMonth, refreshDraft } from '../feed/profile.ts';
+import { readSquads } from '../feed/scan.ts';
 
 /**
  * Apresentação do conteúdo do mês: rascunho sempre atual (montado da pasta), aprovação interna, envio por link (a versão
@@ -83,15 +91,29 @@ export function registerApresentacao(r: FastifyInstance) {
     return { officeId, office, client, mes, dir };
   };
   type Ctx = NonNullable<ReturnType<typeof ctx>>;
-  const read = (c: Ctx) => loadPresentation(c.office, c.client, path.dirname(path.dirname(c.dir)), c.dir, c.mes, all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', c.officeId, c.client.id));
+  const rowsOf = (c: Ctx) => all<ContentPost>('SELECT * FROM content_posts WHERE office_id = ? AND client_id = ?', c.officeId, c.client.id);
+  const baseOf = (c: Ctx) => path.dirname(path.dirname(c.dir));
+  const read = (c: Ctx) => loadPresentation(c.office, c.client, baseOf(c), c.dir, c.mes, rowsOf(c));
+  /** O que está na agenda do mês e ainda não tem arte na pasta. */
+  const planned = (c: Ctx, posts: PresentedPost[]) => withoutArt(posts, rowsOf(c), planningOf(baseOf(c), c.mes, layoutMap(c.office.rootPath)), c.mes);
   const rowOf = (c: Ctx) => one<Row>('SELECT * FROM presentations WHERE office_id = ? AND client_id = ? AND month = ?', c.officeId, c.client.id, c.mes);
   const sentOf = (posts: PresentedPost[]): Sent[] => posts.filter((p) => p.approved).map((p) => ({ id: p.id, version: p.version, theme: p.theme, date: p.date }));
+  /** @ do cliente: o cadastrado no Conteúdo do mês ou, sem ele, o do marca.json. */
+  const handleOf = (c: Ctx, brandHandle?: string) => {
+    let known: string | null | undefined;
+    try { known = readSquads(c.office.rootPath).flatMap((s) => s.clientes).find((x) => squadKey(x.nome) === squadKey(c.client.name) || (!!c.client.folder && squadKey(path.basename(x.pasta)) === squadKey(path.basename(c.client.folder))))?.instagram; } catch { /* sem squads.json */ }
+    return cleanHandle(known || brandHandle || null);
+  };
+  const shown = (p: Profile | null, mes: string): ShownProfile | null => p && { handle: p.handle, name: p.name, bio: p.bio, avatar: avatarOf(p), readAt: p.readAt, followers: p.followers, posts: p.posts, delta: growth(p, mes) };
   const state = async (c: Ctx, formOk = true) => {
-    const { posts } = await read(c);
+    const { posts, brand } = await read(c);
+    const handle = handleOf(c, brand.handle), sug = suggestionsOf(c.client.id, c.mes), writing = writingOf(c.client.id, c.mes);
     const row = rowOf(c), net = netlifyStatus();
     return {
-      posts: posts.map((p) => ({ id: p.id, date: p.date, format: p.format, theme: p.theme, caption: p.caption, approved: p.approved, warnings: p.warnings, thumb: p.cover ?? p.files[0] ?? null })),
-      netlify: net, formOk,
+      posts: posts.map((p) => ({ id: p.id, date: p.date, format: p.format, theme: p.theme, caption: p.caption, approved: p.approved, warnings: p.warnings, suggestion: p.caption ? null : sug[p.id] ?? null, writing: writing.ids.includes(p.id), thumb: p.cover ?? p.files[0] ?? null })),
+      netlify: net, formOk, writeError: writing.error,
+      planned: planned(c, posts),
+      profile: { handle, readAt: cachedProfile(handle)?.readAt ?? null, reading: isReading(handle) },
       sent: row?.sentAt ? { url: `${net.url}/${row.slug}/`, at: row.sentAt, count: row.posts.length, answeredAt: row.answeredAt, changed: JSON.stringify(sentOf(posts)) !== JSON.stringify(row.posts), answers: row.answers.map((a) => ({ ...a, theme: row.posts.find((p) => p.id === a.id)?.theme ?? '' })) } : null,
     };
   };
@@ -104,7 +126,7 @@ export function registerApresentacao(r: FastifyInstance) {
     // aberta numa janela dentro do próprio Office (as outras páginas continuam sem poder ir em iframe)
     reply.header('X-Frame-Options', 'SAMEORIGIN');
     reply.header('Cache-Control', 'no-store');
-    return reply.type('text/html; charset=utf-8').send(renderPresentation({ month: c.mes, brand, posts, url, original: (f) => url(f, true), draft: true }));
+    return reply.type('text/html; charset=utf-8').send(renderPresentation({ month: c.mes, brand, posts, profile: shown(cachedProfile(handleOf(c, brand.handle)), c.mes), url, original: (f) => url(f, true), draft: true }));
   });
 
   r.get(`${base}/estado`, async (req, reply) => {
@@ -112,7 +134,10 @@ export function registerApresentacao(r: FastifyInstance) {
     if (!c) return;
     let ok = true;
     // sem internet a janela abre do mesmo jeito, com o que já tinha chegado
-    if (rowOf(c)?.sentAt) ok = await checkAnswers().catch(() => true);
+    // `rapido`: a janela só está acompanhando a IA ou a leitura do perfil
+    const quick = !!(req.query as { rapido?: string }).rapido;
+    if (!quick) refreshDraft(handleOf(c, (await read(c)).brand.handle));
+    if (!quick && rowOf(c)?.sentAt) ok = await checkAnswers().catch(() => true);
     return state(c, ok);
   });
 
@@ -133,8 +158,36 @@ export function registerApresentacao(r: FastifyInstance) {
       rowId = row.id;
     }
     update('content_posts', rowId, { caption: b.data.caption, ...(b.data.approve === undefined ? {} : { approvedAt: b.data.approve ? now() : null }), updatedAt: now(), updatedBy: by } as never);
+    if (b.data.caption !== undefined) setSuggestions(c.client.id, c.mes, { [p.id]: null });
     if (b.data.approve) logActivity(c.officeId, by, 'aprovou para o cliente', `${c.client.name}: ${p.theme}`);
     invalidate(c.officeId, 'posts');
+    return state(c);
+  });
+
+  // a agenda que só está no planejamento do Drive entra no calendário do Office (sem a legenda do rascunho)
+  r.post(`${base}/agenda`, async (req, reply) => {
+    const c = ctx(req, reply, true);
+    if (!c) return;
+    const list = planned(c, (await read(c)).posts).filter((p) => !p.inOffice);
+    if (!list.length) return reply.code(409).send({ error: 'A agenda deste mês já está no Office.' });
+    const by = `user:${req.user.id}`;
+    savePosts(c.officeId, c.client.id, null, list.map(({ date, format, theme }) => ({ date, format, theme })), by);
+    logActivity(c.officeId, by, 'trouxe a agenda do planejamento', `${c.client.name} ${c.mes}: ${list.length} posts`);
+    return state(c);
+  });
+
+  // legenda por IA: de um post ou de todos os que estão sem
+  r.post(`${base}/legendas`, async (req, reply) => {
+    const c = ctx(req, reply, true);
+    if (!c) return;
+    const b = z.object({ id: z.string().max(400).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'Pedido inválido.' });
+    const sug = suggestionsOf(c.client.id, c.mes);
+    const posts = (await read(c)).posts.filter((p) => !p.caption && (b.data.id ? p.id === b.data.id : p.format !== 'story' && !sug[p.id])).slice(0, 40);
+    if (!posts.length) return reply.code(409).send({ error: 'Nenhum post sem legenda.' });
+    const err = writeCaptions(c.office, c.client, c.mes, posts, () => invalidate(c.officeId, 'posts'));
+    if (err) return reply.code(409).send({ error: err });
+    logActivity(c.officeId, `user:${req.user.id}`, 'pediu legendas à IA', `${c.client.name}: ${posts.length}`);
     return state(c);
   });
 
@@ -146,6 +199,8 @@ export function registerApresentacao(r: FastifyInstance) {
       const { posts, brand } = await read(c);
       const ok = posts.filter((p) => p.approved);
       if (!ok.length) throw new Error('Nenhum post aprovado ainda: aprove aqui na janela antes de enviar.');
+      // foto, bio e números do dia em que a apresentação é gerada
+      const profile = shown(await profileForMonth(handleOf(c, brand.handle), c.mes), c.mes);
       const old = rowOf(c);
       const slug = old?.slug ?? `${slugOf(c.client.name)}-${MESES[Number(c.mes.slice(5)) - 1]}-${randomBytes(6).toString('hex')}`;
       const dir = path.join(ROOT(), slug);
@@ -161,7 +216,7 @@ export function registerApresentacao(r: FastifyInstance) {
         names.set(f, put(f, 'o'));
         if (!/\.(mp4|mov|m4v|webm)$/i.test(f)) { const t = await thumbOf(f, 1080); light.set(f, t ? put(t, 'v') : names.get(f)!); }
       }
-      const html = renderPresentation({ month: c.mes, brand, posts: ok, url: (f, video) => (video ? names : light).get(f)!, original: (f) => names.get(f)!, draft: false, endpoint: '/', page: slug });
+      const html = renderPresentation({ month: c.mes, brand, posts: ok, profile, url: (f, video) => (video ? names : light).get(f)!, original: (f) => names.get(f)!, draft: false, endpoint: '/', page: slug });
       writeFileSync(path.join(dir, 'index.html'), html);
       // o que entra no ar deste cliente é só o que a página usa
       writeFileSync(path.join(dir, 'arquivos.json'), JSON.stringify([...new Set(['index.html', ...names.values(), ...light.values()])]));

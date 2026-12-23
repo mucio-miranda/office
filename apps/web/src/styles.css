@@ -2038,10 +2038,12 @@ td.conf-drop { box-shadow: inset 0 0 0 2px var(--waiting); background: color-mix
 .conf-show-side { overflow: auto; max-height: calc(94vh - 80px); display: flex; flex-direction: column; gap: 18px; }
 .conf-show-side h5 { margin: 0 0 6px; }
 .conf-show-side label { display: block; margin: 6px 0; }
-.conf-show-side textarea, .conf-show-side input { display: block; width: 100%; margin-top: 4px; }
+.conf-show-side textarea, .conf-show-side input, .conf-ap > textarea { display: block; width: 100%; margin-top: 4px; }
 .conf-ap { border-top: 1px solid var(--border); padding: 8px 0; }
 .conf-ap summary { cursor: pointer; }
+.conf-cap { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-top: 6px; }
 .conf-answers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.conf-plan { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 .conf-answers p { margin: 2px 0 0; white-space: pre-line; }
 @media (max-width: 760px) { .conf-show-cols { grid-template-columns: 1fr; } }
 .conf-show iframe { display: block; width: 100%; height: calc(94vh - 80px); border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
@@ -2064,3 +2066,4 @@ td.conf-drop { box-shadow: inset 0 0 0 2px var(--waiting); background: color-mix
 .ps-estoque { border-color: color-mix(in srgb, var(--waiting) 50%, transparent); background: color-mix(in srgb, var(--waiting) 5%, transparent); }
 .ps-publicado { opacity: .75; }
 .conf-path { font-family: var(--mono); font-size: 11px; word-break: break-all; color: var(--running); }
+.conf-ap > textarea { margin-bottom: 8px; }

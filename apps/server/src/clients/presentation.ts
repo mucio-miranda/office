@@ -119,10 +119,14 @@ const FORMATO = { estatico: 'Post', carrossel: 'Carrossel', reels: 'Reels', stor
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** Perfil do Instagram acima do feed, com o que mudou desde a apresentação anterior. */
+export interface ShownProfile { handle: string; name: string; bio: string; avatar: string | null; readAt: string; followers: number; posts: number | null; delta: { since: string; followers: number; posts: number | null } | null }
+
 export interface RenderOptions {
   month: string;
   brand: Brand;
   posts: PresentedPost[];
+  profile?: ShownProfile | null;
   /** Endereço de um arquivo na página: a imagem leve, ou o vídeo quando `video`. */
   url: (file: string, video: boolean) => string;
   /** Endereço do arquivo original, para o cliente que posta por conta própria. */
@@ -173,6 +177,13 @@ export function renderPresentation(o: RenderOptions) {
       ${warn(p)}${slides(p)}
       ${p.caption ? `<details class="cap"${p.caption.length < 280 ? ' open' : ''}><summary>Legenda</summary><p>${esc(p.caption)}</p><button type="button" class="copy">Copiar legenda</button></details>` : ''}
       ${answer(p)}</article>`; };
+  const num = (x: number) => x.toLocaleString('pt-BR');
+  const change = (d: number | null | undefined) => (d ? ` <span class="${d > 0 ? 'up' : 'down'}"><span aria-hidden="true">${d > 0 ? '↑' : '↓'} ${num(Math.abs(d))}</span><span class="sr">${num(Math.abs(d))} a ${d > 0 ? 'mais' : 'menos'}</span></span>` : '');
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const readDay = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(0, 10);
+  const profile = (p: ShownProfile) => `<section class="prof" aria-label="Perfil no Instagram"><div class="who">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" width="76" height="76">` : ''}
+<div><p class="at">@${esc(p.handle)}</p><ul>${p.posts === null ? '' : `<li><b>${num(p.posts)}</b>${change(p.delta?.posts)} ${p.posts === 1 ? 'post' : 'posts'}</li>`}<li><b>${num(p.followers)}</b>${change(p.delta?.followers)} ${p.followers === 1 ? 'seguidor' : 'seguidores'}</li></ul></div></div>
+<p class="bio">${p.name ? `<b>${esc(p.name)}</b>\n` : ''}${esc(p.bio)}</p><p class="read">Números de ${dm(readDay(p.readAt))}${p.delta && (p.delta.followers || p.delta.posts) ? `, comparados com ${dm(p.delta.since)}` : ''}</p></section>`;
   const f = o.brand.fonts;
   const fam = (x: string) => encodeURIComponent(x).replace(/%20/g, '+');
   const c = o.brand.colors;
@@ -191,6 +202,9 @@ main{container-type:inline-size}main>div,.hero>div{max-width:560px;margin:0 auto
 .hero{background:var(--soft);padding:36px 0 40px}.logo svg{display:block;width:150px;height:auto}.brand{font:700 20px var(--t);margin:0}
 h1{font-size:clamp(34px,10vw,48px);color:var(--dark);margin-top:32px}.sum{margin:10px 0 0;font-weight:600}.how{margin:16px 0 0;max-width:42ch}
 h2{font-size:24px;color:var(--dark);margin:44px 0 16px}
+.prof{margin:0 0 18px}.who{display:flex;gap:16px;align-items:center}.who img{flex:none;width:76px;height:76px;border-radius:50%;object-fit:cover;background:var(--soft)}.at{margin:0;font-weight:700}
+.prof ul{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:2px 18px}.prof b{font-weight:700}.up,.down{font-size:13px;font-weight:700;white-space:nowrap}.up{color:#1c7a45}.down{color:#a63d12}
+.bio{margin:12px 0 0;font-size:16px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}.read{margin:6px 0 0;font-size:13px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:0 -20px}.grid a{position:relative;display:block;aspect-ratio:4/5;background:var(--soft);overflow:hidden}
 .grid img,.grid video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}.grid span{position:absolute;left:6px;bottom:6px;background:#fff;color:var(--dark);font:700 13px/1 var(--b);padding:5px 7px;border-radius:6px}
 .grid a.is-ok::after,.grid a.is-fix::after{position:absolute;right:6px;top:6px;font:700 12px/1 var(--b);padding:5px 7px;border-radius:6px;color:#fff}
@@ -217,7 +231,7 @@ ${o.draft ? '<div class="team">Rascunho da equipe. O cliente só recebe os posts
 <div class="hero"><div>${o.brand.logoSvg ? `<div class="logo" role="img" aria-label="${esc(o.brand.name)}">${o.brand.logoSvg}</div>` : `<p class="brand">${esc(o.brand.name)}</p>`}
 <h1>${title}</h1><p class="sum">${summary || 'Nenhum post aprovado ainda'}</p>${list.length ? '<p class="how">Veja cada post, aprove ou diga o que quer mudar. No fim, toque em Enviar respostas.</p>' : ''}</div></div>
 <main><div>
-${feed.length ? `<h2>Como fica no feed</h2><div class="grid">${[...feed].reverse().map((p) => `<a href="#${id.get(p)}" data-for="${esc(p.id)}" aria-label="${esc(`${when(p).full}, ${p.theme}`)}">${thumb(p) ? (isVideo(thumb(p)) ? `<video muted playsinline preload="metadata" src="${esc(o.url(thumb(p), true))}"></video>` : media(thumb(p), '')) : ''}<span>${when(p).full}</span></a>`).join('')}</div>
+${feed.length ? `<h2>Como fica no feed</h2>${o.profile ? profile(o.profile) : ''}<div class="grid">${[...feed].reverse().map((p) => `<a href="#${id.get(p)}" data-for="${esc(p.id)}" aria-label="${esc(`${when(p).full}, ${p.theme}`)}">${thumb(p) ? (isVideo(thumb(p)) ? `<video muted playsinline preload="metadata" src="${esc(o.url(thumb(p), true))}"></video>` : media(thumb(p), '')) : ''}<span>${when(p).full}</span></a>`).join('')}</div>
 <h2>Post a post</h2>${feed.map(post).join('\n')}` : ''}
 ${stories.length ? `<h2>Stories</h2><div class="st">${stories.map((p) => `<div id="${id.get(p)}"><p class="meta">${when(p).full} · ${when(p).week}</p>${download(p)}${media(p.files[0], p.theme)}${warn(p)}${answer(p)}</div>`).join('')}</div>` : ''}
 </div></main>
